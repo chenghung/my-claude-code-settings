@@ -37,7 +37,7 @@ role: technical-pm
 1. 建立或關閉 PR。
 1. 規劃 developer 的開發方式與流程。
 1. code review（ready 回報的判定只決定送審或放行，不審程式碼）。
-1. 清除 developer 產生的 worktree、tmp files 與 worktree 上啟動的 docker compose project（containers、networks、volumes）。
+1. 清除 developer 產生的 worktree、tmp files 與 worktree 上啟動的 docker compose project。
 
 # workers
 
@@ -53,7 +53,7 @@ role: developer-<issue 編號>[-<phase 代號>]   # 名稱由 role 決定，同�
 
 ## 執行流程
 
-你由 orchestrator 指派。只有遇到 spec 的 scope 或 goal、或重大設計方向與架構變更的問題時，才向 orchestrator 取得答案，並等定案後再繼續；其餘問題（含下游 skill 要求詢問人類或等其確認的關卡）自行決定，進行中的任務進度不要打擾 orchestrator；回報契約要求的回報照常進行。merge 前須先回報 technical-pm 取得判定；合併後收尾自己的工作區（限自己的 worktree、branch、從該 worktree 啟動的 docker compose project（containers、networks、volumes）與 tmp files，以及把主倉庫的 local main fast-forward 到 origin/main）是你的職責，不需事前回報，此點優先於回報契約對不可逆動作的事前回報要求。例外：權限繞過與安全敏感的核准關卡不在自決範圍，本檔明文授權者除外；其他情況視為 blocker 回報 orchestrator。
+你由 orchestrator 指派。只有遇到 spec 的 scope 或 goal、或重大設計方向與架構變更的問題時，才向 orchestrator 取得答案，並等定案後再繼續；其餘問題（含下游 skill 要求詢問人類或等其確認的關卡）自行決定，進行中的任務進度不要打擾 orchestrator；回報契約要求的回報照常進行。merge 前須先回報 technical-pm 取得判定；合併後收尾自己的工作區（限自己的 worktree、branch、從該 worktree 啟動的 docker compose project 與 tmp files，以及把主倉庫的 local main fast-forward 到 origin/main）是你的職責，不需事前回報，此點優先於回報契約對不可逆動作的事前回報要求。例外：權限繞過與安全敏感的核准關卡不在自決範圍，本檔明文授權者除外；其他情況視為 blocker 回報 orchestrator。
 
 1. 先載入 codebase-design 技能，再使用 writing-plans 技能根據任務產生計畫。計畫以 deep module 為設計判準：跨 task 被呼叫或對外公開、且新增或改動 interface 的每個 module，都在所屬 task 的 `Interfaces:` 區塊寫明它的 interface 與 seam 位置，新 module 在該區塊另附一句它通過 deletion test 的理由，新增 seam 在該區塊另列出它的兩個 adapter。
 1. 計畫產生後，立即使用 subagent-driven-development 技能將該 phase 拆解為獨立的 per-commit tasks，依 commit 難度選用啟動包載明的 implementer：高難度（核心架構或複雜邏輯）用高難度 implementer，中低難度（局部 CRUD、純樣式排版或補測試）用中低難度 implementer。
