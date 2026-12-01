@@ -65,9 +65,9 @@
 #      掉）；按在一張已經換掉的畫面上不會讓 herdr 報錯，錯誤不會反映在
 #      任何結束碼上——herdr 只負責忠實地把按鍵送過去。
 #   3. <按鍵> 原樣轉送給 herdr agent send-keys，腳本不解讀。
-#   4. 代按之後用 herdr agent wait 等狀態離開 blocked，最多等 60 秒，
-#      並把等到的狀態印出來；60 秒內仍是 blocked 就以 7 結束，說明那個
-#      框還在（見下方「代按後等待狀態離開 blocked」一節）。
+#   4. 代按之後等狀態離開 blocked，並把等到的狀態印出來；逾時仍是
+#      blocked 就以 7 結束，說明那個框還在（見下方「代按後等待狀態離開
+#      blocked」一節）。
 #
 # ---- 入口守衛：hat_assert_workspace 用在既有 target 上 ----
 # 本腳本接受呼叫端傳入的既有 target（worker 已註冊的座標），跟
@@ -96,22 +96,19 @@
 #
 # 做法：`herdr agent send-keys` 送出後，用
 # `herdr agent wait <to> --until idle --until working --until done
-# --until unknown --timeout 60000`（單位是毫秒）等狀態離開 blocked，
-# 最多等 60 秒；60 秒是固定值，不開放環境變數或參數調整。四個 --until
-# 必須明確列出且不含 blocked：不帶 --until 時 herdr 預設比對的就是
-# blocked，會變成「等到框還在」。等到了就從 wait 的 stdout JSON 取
-# `.result.agent.agent_status` 印在 stdout；這份 JSON 含 terminal_title
-# 等會回顯 worker 畫面內容的欄位，所以只用 jq 取 agent_status，原始 JSON
-# 不得印出。
+# --until unknown --timeout 60000`（單位是毫秒）等狀態離開 blocked。
+# 60 秒是固定上限，不開放環境變數或參數調整。四個 --until 要明確列出：
+# 不帶 --until 時 herdr 預設比對 idle、done、blocked，框還在就會立刻返
+# 回。等到了就從 wait 的 stdout JSON 取 `.result.agent.agent_status` 印
+# 在 stdout；這份 JSON 含 terminal_title 等會回顯 worker 畫面內容的欄
+# 位，所以只用 jq 取 agent_status，原始 JSON 只留在暫存檔。
 #
-# 為什麼要等而不是立刻重查（線上故障修正）：herdr 的 agent_status 在按
-# 鍵之後要過一段時間才會更新，按鍵送出後立刻再查 `agent get`，框其實已
-# 經關了、讀到的卻還是舊的 blocked，會誤以 7 回報「框還在」（實例：替
-# worker developer-2016 按下核准鍵後得到 7，調查者讀畫面確認框已關）。
+# 為什麼要等而不是立刻重查：herdr 的 agent_status 在按鍵之後要過一段時
+# 間才會更新，立刻查 `agent get` 會在框已關閉時讀到舊的 blocked，誤以 7
+# 回報「框還在」。
 #
-# 60 秒內沒有離開 blocked（wait 逾時：herdr 結束碼 1、錯誤碼 timeout，
-# hat_herdr 映射成 6 並把錯誤碼寫進 AGENT_TEAM_HERDR_ERROR_CODE）視為仍是
-# blocked：印出 post_press_status=blocked，以 7 結束並在訊息裡明講「那
+# wait 逾時（herdr 結束碼 1、錯誤碼 timeout，hat_herdr 映射成 6 並把錯
+# 誤碼寫進 AGENT_TEAM_HERDR_ERROR_CODE）視為仍是 blocked：印出 post_press_status=blocked，以 7 結束並在訊息裡明講「那
 # 個框還在」。7 在這個專案裡的語意是「不算失敗，由呼叫端決定下一步」，
 # 正合適——這不是「按鍵沒送出去」（那是 herdr 拒絕，映射成 6），也不是
 # 「畫面已經換掉、按下去的是別的東西」（那是代按前重查失敗，映射成
@@ -229,7 +226,7 @@ hat_herdr agent wait "$to" --until idle --until working --until "done" --until u
 if [ "$wait_rc" -eq 0 ]; then
   after_status="$(jq -r '.result.agent.agent_status // empty' "$wait_out")"
 elif [ "$wait_rc" -eq 6 ] && [ "${AGENT_TEAM_HERDR_ERROR_CODE:-}" = "timeout" ]; then
-  # 逾時：60 秒內沒有離開 blocked，視為仍是 blocked
+  # 逾時：沒有離開 blocked，視為仍是 blocked
   after_status="blocked"
 else
   # 其他失敗（例如 agent_not_found）：沿用 hat_herdr 已映射的結束碼，
