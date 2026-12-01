@@ -3519,6 +3519,11 @@ printf '%s\n' "\$1 \$2" >> "$HERDR_CALL_LOG"
 printf '%s\n' "\$*" >> "$HERDR_FULL_ARGS"
 case "\$1 \$2" in
   "agent get") printf '{"result":{"agent":{"agent_status":"blocked"}}}' ;;
+  "agent wait")
+    # 模擬 herdr agent wait 逾時（實測：結束碼 1、stderr 為下面這段 JSON）；
+    # 不真的睡 60 秒
+    printf '%s\n' '{"error":{"code":"timeout","message":"timed out waiting for agent status"},"id":"cli:agent:wait"}' >&2
+    exit 1 ;;
   *) printf '{"result":{}}' ;;
 esac
 exit 0
@@ -3576,14 +3581,14 @@ else
   pass "代按：--key 與清單不一致時完全沒有呼叫 herdr，沒有送出任何按鍵"
 fi
 
-# ---- 修正迴圈第一輪補上：代按後重查仍是 blocked，以 7 結束、訊息指
-#      出框還在（見腳本檔頭「代按後重查狀態」一節）。沿用上面的
-#      blocked 樁：它對每一次 agent get 都回 blocked，正好模擬「按鍵送
-#      出了，但框沒有消失」----
+# ---- 修正迴圈第一輪補上：代按後等 60 秒仍未離開 blocked（agent wait
+#      逾時），以 7 結束、訊息指出框還在（見腳本檔頭「代按後等待狀態離
+#      開 blocked」一節）。沿用上面的 blocked 樁：agent get 回 blocked、
+#      agent wait 模擬逾時，正好模擬「按鍵送出了，但框沒有消失」----
 : > "$HERDR_FULL_ARGS"
 rc=0; err_out="$(bash "$SCRIPTS/press-approval.sh" --to w3n-backend --key 'y' --allows '不放行任何動作，僅解除阻塞' 2>&1 >/dev/null)" || rc=$?
 if [ "$rc" -eq 7 ]; then
-  pass "代按：代按後重查仍是 blocked 時以 7 結束"
+  pass "代按：代按後 60 秒內仍未離開 blocked（agent wait 逾時）時以 7 結束"
 else
   bad "代按：得到 rc=$rc"
 fi
@@ -3600,34 +3605,46 @@ if grep -q 'send-keys' "$HERDR_FULL_ARGS"; then
 else
   bad "代按：這個情境下應該要送出按鍵，卻沒有呼叫 send-keys"
 fi
-n_get="$(grep -c 'agent get' "$HERDR_FULL_ARGS")" || true
-if [ "$n_get" -ge 2 ]; then
-  pass "代按：代按前後各查了一次狀態（不是只查一次就重複使用同一個結果）"
+case "$err_out" in
+  *'60 秒'*)
+    pass "代按：逾時的訊息說明等了 60 秒"
+    ;;
+  *)
+    bad "代按：逾時的訊息沒有說明等了 60 秒：$err_out"
+    ;;
+esac
+rc=0; out="$(bash "$SCRIPTS/press-approval.sh" --to w3n-backend --key 'y' --allows '不放行任何動作，僅解除阻塞' 2>/dev/null)" || rc=$?
+case "$out" in
+  *'post_press_status=blocked'*)
+    pass "代按：逾時時 stdout 印出 post_press_status=blocked"
+    ;;
+  *)
+    bad "代按：逾時時 stdout 沒有印出 post_press_status=blocked，得到：$out"
+    ;;
+esac
+if grep -q 'agent wait' "$HERDR_FULL_ARGS"; then
+  pass "代按：代按後用 agent wait 等待狀態離開 blocked"
 else
-  bad "代按：只查了 $n_get 次狀態，代按後那一次沒有真的執行"
+  bad "代按：代按後沒有呼叫 agent wait"
 fi
 
 # ---- Step 3（任務簡報逐字，rc=0 那一半）：允許清單上的啟動框自決代
-#      按，且代按後真的成功（狀態離開 blocked）。改用會依呼叫次數變化
-#      回應的樁：第一次 agent get（代按前重查）回 blocked，第二次
-#      （代按後重查）回 idle——若沿用「永遠回 blocked」的樁，本節新增
-#      的「代按後重查」guard 會讓這個原本該成功的情境也以 7 結束，測不
-#      出「自決代按＋真的成功」這個路徑。計數器落在 $T 底下，每次呼叫
-#      press-approval.sh 前都要重置，因為計數是跨行程累計的（樁腳本每
-#      次被呼叫都是全新的子行程，狀態只能落磁碟）----
+#      按，且代按後真的成功（狀態離開 blocked）。改用 agent wait 會成功
+#      返回的樁：agent get 對 w3n-backend 永遠回 blocked（通過代按前的重
+#      查），agent wait 回 idle。這同時是線上故障（按鍵後框已關閉，但立
+#      刻重查 agent get 仍讀到舊的 blocked，誤以 7 結束）的重現案例：舊
+#      實作在按鍵後立刻再 agent get，會在這支樁上得到 blocked 而以 7 結
+#      束；新實作改用 agent wait，等到狀態離開 blocked 才返回 ----
 
-# ---- 本任務（線上故障修正）自行補上：計數器只認 w3n-backend 這個目
-#      標，不是任何 `agent get` 都算一次 ----
+# ---- 本任務（線上故障修正）自行補上：樁只認 w3n-backend 這個目標 ----
 # press-approval.sh 現在在共同守衛之後、代按前重查之前，會先呼叫
 # hat_renew_orchestrator_name 自我續租，它自己也會打一次
 # `agent get $HERDR_PANE_ID`（目標是 w3N:p1，orchestrator 自己的
-# pane，不是這裡要代按的 w3n-backend）。原本的計數器不分目標、逢
-# `agent get` 就算一次，會把自我續租那一次也誤算進「代按前／代按後」
-# 這組序列，讓下面兩個情境都在代按前重查就先拿到「idle」，落進 rc=4
-# 的錯誤分支——這正是本任務改動前後兩次全套跑測試時，第一次觀察到的
-# 真實回歸（見任務報告的實測記錄）。改成只在目標是 w3n-backend 時才計
-# 數，其餘目標（自我續租查的 pane id）一律回一個通用成功回應，不影響
-# 計數，行為更貼近真實 herdr（不同 target 的狀態互不相干）。
+# pane，不是這裡要代按的 w3n-backend）。其餘目標（自我續租查的 pane
+# id）一律回一個通用成功回應，行為更貼近真實 herdr（不同 target 的狀態
+# 互不相干）。agent wait 的回應刻意帶 terminal_title（真實 herdr 會在
+# 這個欄位回顯 worker 畫面內容），用來斷言腳本只取 agent_status、不把
+# 原始 JSON 印出去。
 cat > "$STUB_BIN/herdr" <<STUB
 #!/usr/bin/env bash
 printf '%s\n' "\$*" >> "$HERDR_FULL_ARGS"
@@ -3637,17 +3654,10 @@ case "\$1 \$2" in
       printf '{"result":{}}'
       exit 0
     fi
-    n=0
-    if [ -f "$T/press-approval-get-count" ]; then
-      n="\$(cat "$T/press-approval-get-count")"
-    fi
-    n=\$((n + 1))
-    printf '%s' "\$n" > "$T/press-approval-get-count"
-    if [ "\$n" -eq 1 ]; then
-      printf '{"result":{"agent":{"agent_status":"blocked"}}}'
-    else
-      printf '{"result":{"agent":{"agent_status":"idle"}}}'
-    fi
+    printf '{"result":{"agent":{"agent_status":"blocked"}}}'
+    ;;
+  "agent wait")
+    printf '{"result":{"agent":{"agent_status":"idle","terminal_title":"SCREEN-SECRET"}}}'
     ;;
   *)
     printf '{"result":{}}'
@@ -3658,7 +3668,6 @@ STUB
 chmod +x "$STUB_BIN/herdr"
 hat_assert_herdr_stubbed "$STUB_BIN" press-approval-success
 
-rm -f "$T/press-approval-get-count"
 : > "$HERDR_FULL_ARGS"
 rc=0; out="$(bash "$SCRIPTS/press-approval.sh" --to w3n-backend --key 2 --allows '略過更新' --startup --rule startup_update 2>/dev/null)" || rc=$?
 if [ "$rc" -eq 0 ]; then
@@ -3668,10 +3677,39 @@ else
 fi
 case "$out" in
   *'post_press_status=idle'*)
-    pass "代按：成功時 stdout 印出代按後重查得到的狀態"
+    pass "代按：成功時 stdout 印出 agent wait 等到的狀態"
     ;;
   *)
-    bad "代按：stdout 沒有印出重查後的狀態，得到：$out"
+    bad "代按：stdout 沒有印出 agent wait 等到的狀態，得到：$out"
+    ;;
+esac
+# 重現案例：按鍵後 agent get 仍讀到舊的 blocked，只有 agent wait 看得到
+# 狀態已離開 blocked；agent wait 的參數必須是 60000 毫秒上限、四個明確
+# 列出的 --until，且不含 blocked
+wait_line="$(grep -m1 'agent wait' "$HERDR_FULL_ARGS")" || true
+case "$wait_line" in
+  *'--timeout 60000'*'--until idle'*'--until working'*'--until done'*'--until unknown'* | \
+  *'--until idle'*'--until working'*'--until done'*'--until unknown'*'--timeout 60000'*)
+    pass "代按：agent wait 帶 --timeout 60000 與 idle／working／done／unknown 四個 --until"
+    ;;
+  *)
+    bad "代按：agent wait 的參數不符，得到：'$wait_line'"
+    ;;
+esac
+case "$wait_line" in
+  *'--until blocked'*)
+    bad "代按：agent wait 的參數含 --until blocked：'$wait_line'"
+    ;;
+  *)
+    pass "代按：agent wait 的參數不含 --until blocked"
+    ;;
+esac
+case "$out" in
+  *'SCREEN-SECRET'*)
+    bad "代按：stdout 洩漏了 agent wait JSON 中回顯畫面內容的欄位：$out"
+    ;;
+  *)
+    pass "代按：stdout 不含 agent wait JSON 的 terminal_title（只取 agent_status）"
     ;;
 esac
 
@@ -3680,9 +3718,8 @@ esac
 #      全相同（第四類：按鍵值一律取自調查者的指名，腳本原樣轉送不解
 #      讀）。任務簡報 Step 1-3 只涵蓋 --allows 必填、狀態已變、允許清
 #      單兩個方向，沒有一條走到「非啟動框、狀態真的是 blocked」這個最
-#      常見的成功路徑；沿用上面的計數器樁，重置計數讓這次呼叫重新從
-#      「第一次 blocked、第二次 idle」開始 ----
-rm -f "$T/press-approval-get-count"
+#      常見的成功路徑；沿用上面「agent get 永遠 blocked、agent wait 回
+#      idle」的樁 ----
 : > "$HERDR_FULL_ARGS"
 rc=0; bash "$SCRIPTS/press-approval.sh" --to w3n-backend --key 'y' --allows '不放行任何動作，僅解除阻塞' >/dev/null 2>&1 || rc=$?
 if [ "$rc" -eq 0 ]; then
@@ -3699,6 +3736,40 @@ case "$send_keys_line" in
     bad "代按：送出的是 '$send_keys_line'，不是呼叫端給的 --key"
     ;;
 esac
+
+# ---- 本任務（線上故障修正）自行補上：agent wait 的其他失敗（這裡是
+#      agent_not_found，結束碼 1）沿用 hat_herdr 已映射的結束碼 6，不得
+#      誤判成 7（逾時才是 7）----
+cat > "$STUB_BIN/herdr" <<STUB
+#!/usr/bin/env bash
+printf '%s\n' "\$*" >> "$HERDR_FULL_ARGS"
+case "\$1 \$2" in
+  "agent get")
+    if [ "\$3" != "w3n-backend" ]; then
+      printf '{"result":{}}'
+      exit 0
+    fi
+    printf '{"result":{"agent":{"agent_status":"blocked"}}}'
+    ;;
+  "agent wait")
+    printf '%s\n' '{"error":{"code":"agent_not_found","message":"agent not found"},"id":"cli:agent:wait"}' >&2
+    exit 1 ;;
+  *)
+    printf '{"result":{}}'
+    ;;
+esac
+exit 0
+STUB
+chmod +x "$STUB_BIN/herdr"
+hat_assert_herdr_stubbed "$STUB_BIN" press-approval-wait-not-found
+
+: > "$HERDR_FULL_ARGS"
+rc=0; bash "$SCRIPTS/press-approval.sh" --to w3n-backend --key 'y' --allows '不放行任何動作，僅解除阻塞' >/dev/null 2>&1 || rc=$?
+if [ "$rc" -ne 0 ] && [ "$rc" -ne 7 ]; then
+  pass "代按：agent wait 失敗（agent_not_found）時結束碼不是 7（rc=$rc）"
+else
+  bad "代按：agent wait 失敗（agent_not_found）時得到 rc=$rc，不該是 0 或 7"
+fi
 
 # ===== shutdown-worker.sh：關閉閘門 =====
 # 起始準備：重置本節要用到的 worker 記錄，不依賴前面小節留下的狀態
@@ -8847,7 +8918,7 @@ fi
 # 某個段落被跳過、斷言數比預期少。新增斷言時要把這個數字一起改大——
 # 這是刻意的成本：一個會隨新增斷言自動放寬的下限抓不到任何東西。數字
 # 不含本條斷言自己。
-HAT_EXPECTED_ASSERTIONS=768
+HAT_EXPECTED_ASSERTIONS=774
 if [ "$assert_count" -ge "$HAT_EXPECTED_ASSERTIONS" ]; then
   pass "斷言數達到下限（跑了 $assert_count 條，下限 $HAT_EXPECTED_ASSERTIONS）"
 else
