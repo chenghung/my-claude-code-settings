@@ -65,8 +65,9 @@
 #      掉）；按在一張已經換掉的畫面上不會讓 herdr 報錯，錯誤不會反映在
 #      任何結束碼上——herdr 只負責忠實地把按鍵送過去。
 #   3. <按鍵> 原樣轉送給 herdr agent send-keys，腳本不解讀。
-#   4. 代按之後重查一次狀態並印出來；仍然是 blocked 就以 7 結束，說明
-#      那個框還在（見下方「代按後重查狀態」一節）。
+#   4. 代按之後用 herdr agent wait 等狀態離開 blocked，最多等 60 秒，
+#      並把等到的狀態印出來；60 秒內仍是 blocked 就以 7 結束，說明那個
+#      框還在（見下方「代按後等待狀態離開 blocked」一節）。
 #
 # ---- 入口守衛：hat_assert_workspace 用在既有 target 上 ----
 # 本腳本接受呼叫端傳入的既有 target（worker 已註冊的座標），跟
@@ -87,25 +88,36 @@
 # 的按。介面簽章也是任務簡報逐字給定的固定形式，不添加簡報沒要求的選
 # 項。
 #
-# ---- 代按後重查狀態 ----
+# ---- 代按後等待狀態離開 blocked ----
 # 修正迴圈第一輪補上的一步（原計畫遺漏，非本次實作疏漏）：herdr 只負責
 # 把按鍵送到，它不會、也無法驗證那個按鍵在當下畫面上是不是呼叫端以為的
 # 那個動作。少了這一步，「代按成功」與「按了但框還在」在呼叫端看起來完
 # 全一樣，而後者代表按錯了鍵——那正是這支腳本最該讓人知道的事。
 #
-# 做法：`herdr agent send-keys` 一送出，立刻再查一次 `agent get`，把查
-# 到的狀態印在 stdout；若仍然是 blocked，以 7 結束並在訊息裡明講「那個
-# 框還在」。7 在這個專案裡的語意是「不算失敗，由呼叫端決定下一步」，正
-# 合適——這不是「按鍵沒送出去」（那是 herdr 拒絕，映射成 6），也不是
+# 做法：`herdr agent send-keys` 送出後，用
+# `herdr agent wait <to> --until idle --until working --until done
+# --until unknown --timeout 60000`（單位是毫秒）等狀態離開 blocked，
+# 最多等 60 秒；60 秒是固定值，不開放環境變數或參數調整。四個 --until
+# 必須明確列出且不含 blocked：不帶 --until 時 herdr 預設比對的就是
+# blocked，會變成「等到框還在」。等到了就從 wait 的 stdout JSON 取
+# `.result.agent.agent_status` 印在 stdout；這份 JSON 含 terminal_title
+# 等會回顯 worker 畫面內容的欄位，所以只用 jq 取 agent_status，原始 JSON
+# 不得印出。
+#
+# 為什麼要等而不是立刻重查（線上故障修正）：herdr 的 agent_status 在按
+# 鍵之後要過一段時間才會更新，按鍵送出後立刻再查 `agent get`，框其實已
+# 經關了、讀到的卻還是舊的 blocked，會誤以 7 回報「框還在」（實例：替
+# worker developer-2016 按下核准鍵後得到 7，調查者讀畫面確認框已關）。
+#
+# 60 秒內沒有離開 blocked（wait 逾時：herdr 結束碼 1、錯誤碼 timeout，
+# hat_herdr 映射成 6 並把錯誤碼寫進 AGENT_TEAM_HERDR_ERROR_CODE）視為仍是
+# blocked：印出 post_press_status=blocked，以 7 結束並在訊息裡明講「那
+# 個框還在」。7 在這個專案裡的語意是「不算失敗，由呼叫端決定下一步」，
+# 正合適——這不是「按鍵沒送出去」（那是 herdr 拒絕，映射成 6），也不是
 # 「畫面已經換掉、按下去的是別的東西」（那是代按前重查失敗，映射成
 # 4），而是「按鍵確實送到了，但看起來沒有起作用」，呼叫端需要自己決定
-# 要不要重新讀畫面、要不要換一顆鍵再試一次。
-#
-# 這一步用「查一次、立刻判斷」，而不是用 `herdr agent wait` 阻塞等到
-# 狀態離開 blocked 或逾時——因為這支腳本沒有排定任何逾時參數，且
-# `blocked` 本身沒有自然消失的機制（不像 idle/working 那樣會隨對方動作
-# 改變），阻塞等待在這裡沒有一個明確該等多久的依據；查一次已經足夠回
-# 答「按下去之後，框還在不在」這個問題。
+# 要不要重新讀畫面、要不要換一顆鍵再試一次。wait 的其他失敗（例如
+# agent_not_found）沿用 hat_herdr 已映射的結束碼，不得誤判成 7。
 set -euo pipefail
 IFS=$'\n\t'
 
@@ -202,14 +214,32 @@ fi
 # ---- 共同守衛第 3 項：<按鍵> 原樣轉送，腳本不解讀 ----
 hat_herdr agent send-keys "$to" "$key" >/dev/null
 
-# ---- 共同守衛第 4 項：代按之後重查一次狀態，見檔頭「代按後重查狀
-#      態」一節 ----
-after_get_json="$(hat_herdr agent get "$to")"
-after_status="$(printf '%s' "$after_get_json" | jq -r '.result.agent.agent_status // empty')"
+# ---- 共同守衛第 4 項：代按之後等狀態離開 blocked，見檔頭「代按後等
+#      待狀態離開 blocked」一節 ----
+# hat_herdr 用裸陳述句加 `|| wait_rc=$?` 呼叫，不能用指令替換：指令替換
+# 在子 shell 裡執行，hat_herdr 寫入的全域變數 AGENT_TEAM_HERDR_ERROR_CODE
+# 傳不回來（見 lib/common.sh hat_herdr 檔頭），就分辨不出逾時。stdout 改
+# 導進暫存檔：wait 的 JSON 含會回顯畫面內容的欄位，只用 jq 取
+# agent_status，不原樣輸出。
+wait_out="$(mktemp)"
+trap 'rm -f "$wait_out"' EXIT
+wait_rc=0
+# "done" 加引號：不加的話 shellcheck 會把它當成迴圈關鍵字（SC1010）
+hat_herdr agent wait "$to" --until idle --until working --until "done" --until unknown --timeout 60000 >"$wait_out" || wait_rc=$?
+if [ "$wait_rc" -eq 0 ]; then
+  after_status="$(jq -r '.result.agent.agent_status // empty' "$wait_out")"
+elif [ "$wait_rc" -eq 6 ] && [ "${AGENT_TEAM_HERDR_ERROR_CODE:-}" = "timeout" ]; then
+  # 逾時：60 秒內沒有離開 blocked，視為仍是 blocked
+  after_status="blocked"
+else
+  # 其他失敗（例如 agent_not_found）：沿用 hat_herdr 已映射的結束碼，
+  # 錯誤訊息 hat_herdr 已印在 stderr
+  exit "$wait_rc"
+fi
 printf 'to=%s key=%s post_press_status=%s\n' "$to" "$key" "$after_status"
 
 if [ "$after_status" = "blocked" ]; then
-  hat_die 7 "press-approval.sh: 按鍵已送出，但目標 $to 的狀態仍是 blocked——那個框還在，這次代按可能按錯了鍵，也可能有另一個框疊在上面。呼叫端需要重新讀畫面決定下一步，不得直接視為代按成功"
+  hat_die 7 "press-approval.sh: 按鍵已送出，但等了 60 秒，目標 $to 的狀態仍是 blocked——那個框還在，這次代按可能按錯了鍵，也可能有另一個框疊在上面。呼叫端需要重新讀畫面決定下一步，不得直接視為代按成功"
 fi
 
 exit 0
