@@ -505,12 +505,17 @@ MERGED=""
 trap 'rm -f "$NEW_BLOCK" "$MERGED"' EXIT
 {
   echo "$BEGIN_MARK"
+  # eza/bat 不帶檔名參數時會讀 stdin：在非終端機環境（agent 的 shell）裡，
+  # stdin 是未關閉的 pipe 時，裸的 ls / cat 會一直卡住，因此只在 stdin 與
+  # stdout 皆為終端機時才定義這組 alias。
   cat <<'EOF'
 # Aliases
-alias cat="bat"
-alias ls="eza"
-alias ll="eza -l --total-size --git"
-alias tree="eza --long --tree"
+if [[ -t 0 && -t 1 ]]; then
+  alias cat="bat"
+  alias ls="eza"
+  alias ll="eza -l --total-size --git"
+  alias tree="eza --long --tree"
+fi
 alias md="glow -lt"
 #alias glow="glow -lt"
 alias csv="csvlens --color-columns --ignore-case --wrap words"

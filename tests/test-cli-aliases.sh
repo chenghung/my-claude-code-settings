@@ -651,6 +651,18 @@ for needle in 'alias cat="bat"' 'alias csv=' 'lfcd()' "alias f='lfcd'" 'alias sk
 done
 if { [ "$(head -1 "$BLOCK_OUT")" = "$TEST_BEGIN_MARK" ] && [ "$(tail -1 "$BLOCK_OUT")" = "$TEST_END_MARK" ]; }; then pass block-sentinels-wrap-content; else bad block-sentinels-wrap-content; fi
 
+# eza/bat read stdin when given no file argument, so outside a terminal an
+# agent's bare `ls` or `cat` hangs on an open stdin pipe. Those aliases must
+# exist only when stdin and stdout are both terminals; other aliases stay.
+notty_out="$(BLOCK_OUT="$BLOCK_OUT" zsh -fc 'source "$BLOCK_OUT" 2>/dev/null; for a in ls cat ll tree md csv; do whence -w $a; done' </dev/null 2>&1)"
+for a in ls cat ll tree; do
+  if printf '%s\n' "$notty_out" | grep -qx "$a: alias"; then bad "block-no-${a}-alias-without-tty"; else pass "block-no-${a}-alias-without-tty"; fi
+done
+for a in md csv; do
+  if printf '%s\n' "$notty_out" | grep -qx "$a: alias"; then pass "block-keeps-${a}-alias-without-tty"; else bad "block-keeps-${a}-alias-without-tty"; fi
+done
+if grep -qxF 'if [[ -t 0 && -t 1 ]]; then' "$BLOCK_OUT" && grep -qxF '  alias ls="eza"' "$BLOCK_OUT"; then pass block-eza-aliases-tty-guarded; else bad block-eza-aliases-tty-guarded; fi
+
 # Missing clauth.zsh (repo moved / worktree deleted after install): loading
 # the block must not error out, must name the missing path on stderr, and
 # must leave the block's other aliases working.
