@@ -645,39 +645,28 @@ if [ -z "$out" ]; then pass contract-path-missing-no-output; else bad contract-p
 # resolve_model
 #
 # Each case gets its own isolated $HOME so this never reads the real user's
-# actual codex/opencode/claude config -- both for hermeticity and because
+# actual opencode/claude config -- both for hermeticity and because
 # those files may contain the user's real settings.
 # ==============================================================
 
-# --- codex: ~/.codex/config.toml, top-level `model` key ---
-
+# --- codex: pinned by the script; the user's config is ignored ---
+# A home whose config names a different model, and a home with no config at
+# all, both yield the pinned value.
 HOME_CODEX_OK="$T/home-codex-ok"
 mkdir -p "$HOME_CODEX_OK/.codex"
 cat > "$HOME_CODEX_OK/.codex/config.toml" <<'TOML'
-model = "top-level-model"
-personality = "pragmatic"
-
-[profiles.o3]
-model = "nested-model-must-not-win"
+model = "user-config-model-must-not-win"
+model_reasoning_effort = "low"
 TOML
 out="$(HOME="$HOME_CODEX_OK" resolve_model codex)"
 rc=$?
-if [ "$rc" -eq 0 ] && [ "$out" = "top-level-model" ]; then pass resolve-model-codex-found; else bad resolve-model-codex-found; fi
+if [ "$rc" -eq 0 ] && [ "$out" = "gpt-6.2-sol" ]; then pass resolve-model-codex-pinned-ignores-user-config; else bad "resolve-model-codex-pinned-ignores-user-config: $out"; fi
 
 HOME_CODEX_NOFILE="$T/home-codex-nofile"
 mkdir -p "$HOME_CODEX_NOFILE"
 out="$(HOME="$HOME_CODEX_NOFILE" resolve_model codex)"
 rc=$?
-if [ "$rc" -eq 0 ] && [ "$out" = "unknown-model" ]; then pass resolve-model-codex-missing-file; else bad resolve-model-codex-missing-file; fi
-
-HOME_CODEX_NOFIELD="$T/home-codex-nofield"
-mkdir -p "$HOME_CODEX_NOFIELD/.codex"
-cat > "$HOME_CODEX_NOFIELD/.codex/config.toml" <<'TOML'
-personality = "pragmatic"
-TOML
-out="$(HOME="$HOME_CODEX_NOFIELD" resolve_model codex)"
-rc=$?
-if [ "$rc" -eq 0 ] && [ "$out" = "unknown-model" ]; then pass resolve-model-codex-missing-field; else bad resolve-model-codex-missing-field; fi
+if [ "$rc" -eq 0 ] && [ "$out" = "gpt-6.2-sol" ]; then pass resolve-model-codex-pinned-without-config; else bad "resolve-model-codex-pinned-without-config: $out"; fi
 
 # --- opencode: ~/.config/opencode/opencode.json, .model ---
 
@@ -757,7 +746,7 @@ fi
 #
 # These specifically guard the errexit-propagation bug found in review:
 # resolve_model must degrade to "unknown-model" (rc 0) even when the
-# underlying parser (jq or sed) genuinely fails partway through, not just
+# underlying parser (jq) genuinely fails partway through, not just
 # when a file/field is simply absent (the scenarios above never actually
 # fail a command, so they could not have caught this). Each case below
 # runs resolve_model in a fresh, unwrapped bash -c subprocess rather than
@@ -768,24 +757,6 @@ fi
 # dying; it does not affect whether the failure happens for real inside
 # the child process.
 # ==============================================================
-
-# codex: two top-level `model =` lines before any [section] header. Before
-# the fix, this raced a `sed | head -n1` pipeline and could kill the whole
-# calling shell with SIGPIPE under pipefail (reproduced separately with a
-# large fixture during development); the fix removes the pipe entirely, so
-# this is now a plain correctness check that the first one wins.
-HOME_CODEX_DUP="$T/home-codex-dup"
-mkdir -p "$HOME_CODEX_DUP/.codex"
-cat > "$HOME_CODEX_DUP/.codex/config.toml" <<'TOML'
-model = "first-model"
-model = "second-model-must-not-win"
-TOML
-if out="$(bash -c "source '$RUN_SH'; HOME='$HOME_CODEX_DUP' resolve_model codex" 2>/dev/null)"; then
-  rc=0
-else
-  rc=$?
-fi
-if [ "$rc" -eq 0 ] && [ "$out" = "first-model" ]; then pass resolve-model-codex-duplicate-lines; else bad resolve-model-codex-duplicate-lines; fi
 
 # opencode: syntactically invalid JSON.
 HOME_OC_BADJSON="$T/home-opencode-badjson"
@@ -1725,9 +1696,10 @@ fi
 # _write_codex_home_interactive
 # ==============================================================
 
-# 受控的假 HOME：_write_codex_home_interactive 會經 resolve_model codex 讀
-# $HOME/.codex/config.toml 的頂層 model，並用 $HOME/.codex/auth.json 建
+# 受控的假 HOME：_write_codex_home_interactive 會用 $HOME/.codex/auth.json 建
 # 符號連結；整個區塊因此改跑在 fixture HOME 上，不碰執行者真實的 codex 設定。
+# fixture 的 config.toml 刻意放與釘死值不同的 model 與 effort，用來證明使用者
+# 自己的 config 不會被帶入。
 codex_prev_home_i="$HOME"
 codex_fake_home_i="$T/codex-fake-home-with-model"
 mkdir -p "$codex_fake_home_i/.codex"
@@ -1735,7 +1707,7 @@ make_fake_codebase_design_home "$codex_fake_home_i"
 cat > "$codex_fake_home_i/.codex/config.toml" <<'TOML'
 personality = "friendly"
 model = "fixture-model-x"
-model_reasoning_effort = "high"
+model_reasoning_effort = "low"
 
 [projects."/somewhere/else"]
 trust_level = "trusted"
@@ -1760,45 +1732,34 @@ else
 fi
 
 cct="$codex_home_i/.codex/config.toml"
-# 整份逐字比對：fixture 有頂層 model 時，model 行必須與揭露值（resolve_model
-# codex）同源，且位於 [projects."..."] 表頭之前；其他頂層鍵（personality、
-# model_reasoning_effort）不得帶入。
-expected_cct="$(printf 'model = "fixture-model-x"\n[projects."%s"]\ntrust_level = "trusted"\n' "$codex_workdir_i")"
+# 整份逐字比對：頂層 model 與 model_reasoning_effort 是腳本釘死的值，位於
+# [projects."..."] 表頭之前；fixture 裡使用者自己的 model、effort 與
+# personality 都不得帶入。
+expected_cct="$(printf 'model = "gpt-6.2-sol"\nmodel_reasoning_effort = "xhigh"\n[projects."%s"]\ntrust_level = "trusted"\n' "$codex_workdir_i")"
 if [ -f "$cct" ] && [ "$(cat "$cct")" = "$expected_cct" ]; then
-  pass "_write_codex_home_interactive 寫出帶頂層 model 且位於表頭之前的 config.toml"
+  pass "_write_codex_home_interactive 寫出釘死的 model 與 xhigh effort 且位於表頭之前的 config.toml"
 else
   bad "_write_codex_home_interactive 的 config.toml 內容不正確: $(cat "$cct" 2>/dev/null)"
 fi
+# model 行與揭露值（resolve_model codex）必須是同一個值。
+if [ "$(sed -n '1p' "$cct" 2>/dev/null)" = "model = \"$(resolve_model codex)\"" ]; then
+  pass "_write_codex_home_interactive 的 model 行與 resolve_model codex 一致"
+else
+  bad "_write_codex_home_interactive 的 model 行與 resolve_model codex 不一致: $(sed -n '1p' "$cct" 2>/dev/null) vs $(resolve_model codex)"
+fi
 
-# fixture 沒有頂層 model 鍵、或根本沒有 config 檔：config.toml 與舊的兩行 trust
-# 內容逐字相同，讓 codex 用自己的預設模型。
-codex_nomodel_home_i="$T/codex-fake-home-no-model"
-mkdir -p "$codex_nomodel_home_i/.codex"
-printf 'personality = "friendly"\n\n[projects."/x"]\nmodel = "not-top-level"\n' > "$codex_nomodel_home_i/.codex/config.toml"
+# 沒有任何 codex config 檔的 HOME：內容仍相同（不依賴使用者的 config）。
 codex_nocfg_home_i="$T/codex-fake-home-no-config"
 mkdir -p "$codex_nocfg_home_i"
 make_fake_codebase_design_home "$codex_nocfg_home_i"
-make_fake_codebase_design_home "$codex_nomodel_home_i"
-# 真實 config 頂層值就是字面 unknown-model（resolve_model 的未知標記）：不寫 model 行。
-codex_unkmodel_home_i="$T/codex-fake-home-unknown-model"
-mkdir -p "$codex_unkmodel_home_i/.codex"
-printf 'model = "unknown-model"\n' > "$codex_unkmodel_home_i/.codex/config.toml"
-make_fake_codebase_design_home "$codex_unkmodel_home_i"
-expected_cct_plain="$(printf '[projects."%s"]\ntrust_level = "trusted"\n' "$codex_workdir_i")"
-for codex_variant_i in nomodel nocfg unkmodel; do
-  case "$codex_variant_i" in
-    unkmodel) HOME="$codex_unkmodel_home_i" ;;
-    nomodel) HOME="$codex_nomodel_home_i" ;;
-    nocfg)   HOME="$codex_nocfg_home_i" ;;
-  esac
-  codex_variant_home_i="$T/codex-home-interactive-$codex_variant_i"
-  if _write_codex_home_interactive "$codex_variant_home_i" "$codex_workdir_i" "$codex_pr_url_i" \
-    && [ "$(cat "$codex_variant_home_i/.codex/config.toml")" = "$expected_cct_plain" ]; then
-    pass "_write_codex_home_interactive $codex_variant_i 時 config.toml 與舊的兩行 trust 內容逐字相同"
-  else
-    bad "_write_codex_home_interactive $codex_variant_i 時 config.toml 不正確: $(cat "$codex_variant_home_i/.codex/config.toml" 2>/dev/null)"
-  fi
-done
+HOME="$codex_nocfg_home_i"
+codex_nocfg_out_i="$T/codex-home-interactive-nocfg"
+if _write_codex_home_interactive "$codex_nocfg_out_i" "$codex_workdir_i" "$codex_pr_url_i" \
+  && [ "$(cat "$codex_nocfg_out_i/.codex/config.toml")" = "$expected_cct" ]; then
+  pass "_write_codex_home_interactive 在沒有 codex config 的 HOME 下 config.toml 內容相同"
+else
+  bad "_write_codex_home_interactive 在沒有 codex config 的 HOME 下 config.toml 不正確: $(cat "$codex_nocfg_out_i/.codex/config.toml" 2>/dev/null)"
+fi
 HOME="$codex_fake_home_i"
 
 if [ -s "$codex_home_i/.zshrc" ]; then pass "_write_codex_home_interactive 建立非空 .zshrc"; else bad "_write_codex_home_interactive 未建立非空 .zshrc"; fi
@@ -4931,7 +4892,9 @@ git init -q -b main "$E2E_FIXTURE/work"
 E2E_HOME="$T/main-e2e-home"
 make_fake_codebase_design_home "$E2E_HOME"
 mkdir -p "$E2E_HOME/.codex"
-printf 'model = "e2e-distinctive-model"\n' > "$E2E_HOME/.codex/config.toml"
+# 使用者自己的 codex config 刻意放不同的 model：腳本釘死 codex 的 model，
+# 這份設定不得出現在 roster、prompt 或隔離 HOME 的 config.toml。
+printf 'model = "e2e-user-config-model-must-not-win"\nmodel_reasoning_effort = "low"\n' > "$E2E_HOME/.codex/config.toml"
 
 # design_doc_path is resolved relative to cmd_prepare()'s own cwd (see
 # fetch_review_materials), so this needs a real file on disk at the exact
@@ -5079,7 +5042,7 @@ fi
 # nothing in cmd_launch() touches .roster any more.
 E2E_ROSTER_FILE="$E2E_BASE_DIR/.roster"
 if [ -s "$E2E_ROSTER_FILE" ] && [ "$(wc -l < "$E2E_ROSTER_FILE")" -eq 3 ]; then pass main-e2e-roster-written; else bad main-e2e-roster-written; fi
-if grep -qxF 'codex e2e-distinctive-model dispatched' "$E2E_ROSTER_FILE" 2>/dev/null; then pass main-e2e-roster-records-codex-model; else bad main-e2e-roster-records-codex-model; fi
+if grep -qxF 'codex gpt-6.2-sol dispatched' "$E2E_ROSTER_FILE" 2>/dev/null; then pass main-e2e-roster-records-codex-model; else bad main-e2e-roster-records-codex-model; fi
 # CLAUDE_CONFIG_DIR="" for this run and no ~/.config/opencode ever
 # created under E2E_HOME, so both resolve to resolve_model's own
 # documented unknown-value marker.
@@ -5100,11 +5063,12 @@ if grep -qF 'e2e-distinctive-issue-body-marker' "$E2E_PROMPT_FILE" 2>/dev/null; 
 # prompt file -- confirmed negatively here too.
 if grep -qF 'e2e-distinctive-design-doc-marker-content' "$E2E_PROMPT_FILE" 2>/dev/null; then bad main-e2e-prompt-design-material-not-embedded; else pass main-e2e-prompt-design-material-not-embedded; fi
 if grep -qxF -- '- 產出這則 review 的 CLI 名稱：codex' "$E2E_PROMPT_FILE" 2>/dev/null; then pass main-e2e-prompt-cli-name-in-place; else bad main-e2e-prompt-cli-name-in-place; fi
-if grep -qxF -- '- 產出這則 review 的 model 名稱：e2e-distinctive-model' "$E2E_PROMPT_FILE" 2>/dev/null; then pass main-e2e-prompt-model-in-place; else bad main-e2e-prompt-model-in-place; fi
-# launch 路徑寫進隔離 HOME 的 config.toml：第一行就是揭露的同一個 model
-# （頂層鍵，在 [projects."..."] 表頭之前）。
+if grep -qxF -- '- 產出這則 review 的 model 名稱：gpt-6.2-sol' "$E2E_PROMPT_FILE" 2>/dev/null; then pass main-e2e-prompt-model-in-place; else bad main-e2e-prompt-model-in-place; fi
+# launch 路徑寫進隔離 HOME 的 config.toml：前兩行是釘死的 model（與揭露的同
+# 一個）與 xhigh effort（頂層鍵，在 [projects."..."] 表頭之前），使用者自己的
+# config 內容不得出現。
 E2E_CODEX_CFG="$E2E_BASE_DIR/reviewers/codex/home/.codex/config.toml"
-if [ "$(sed -n '1p' "$E2E_CODEX_CFG" 2>/dev/null)" = 'model = "e2e-distinctive-model"' ] && case "$(sed -n '2p' "$E2E_CODEX_CFG")" in '[projects."'*) true ;; *) false ;; esac; then pass main-e2e-codex-config-carries-disclosed-model-before-table; else bad "main-e2e-codex-config-carries-disclosed-model-before-table: $(cat "$E2E_CODEX_CFG" 2>/dev/null)"; fi
+if [ "$(sed -n '1p' "$E2E_CODEX_CFG" 2>/dev/null)" = 'model = "gpt-6.2-sol"' ] && [ "$(sed -n '2p' "$E2E_CODEX_CFG" 2>/dev/null)" = 'model_reasoning_effort = "xhigh"' ] && case "$(sed -n '3p' "$E2E_CODEX_CFG")" in '[projects."'*) true ;; *) false ;; esac && ! grep -qF 'e2e-user-config-model-must-not-win' "$E2E_CODEX_CFG"; then pass main-e2e-codex-config-pins-model-and-effort-before-table; else bad "main-e2e-codex-config-pins-model-and-effort-before-table: $(cat "$E2E_CODEX_CFG" 2>/dev/null)"; fi
 # No scratch-directory coordinate at all any more: the reviewer prints
 # its review to stdout (cmd_launch()'s log file) instead of writing a
 # comment-body file anywhere, so there is no longer a scratch path to

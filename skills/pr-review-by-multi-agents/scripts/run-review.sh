@@ -1415,26 +1415,27 @@ setup_worktree() {
 
 # resolve_model <cli_name>
 #
-# Reads the given reviewer CLI's own config file for its default model and
-# prints the model name to stdout. Sources: codex reads the top-level
-# `model` key from ~/.codex/config.toml (a `model =` line living under a
-# later [profile] table is a different model, not the default one, so
-# parsing stops at the first section header); opencode reads .model from
+# Prints the model name one reviewer CLI runs, to stdout. codex and agy are
+# pinned by this script to the model the user chose for reviews, whatever
+# their own interactive session defaults to; claude and opencode read their
+# own config files: opencode reads .model from
 # ~/.config/opencode/opencode.json; claude reads .model from
 # $CLAUDE_CONFIG_DIR/settings.json, falling back to ~/.claude/settings.json
 # when that env var is unset -- the same variable and fallback SKILL.md
 # uses to locate this very script, since a personal-subscription deployment
 # points it at a different config directory and a hardcoded ~/.claude would
-# miss that deployment's actual settings file. Failing to resolve a value -- missing config
-# file, missing field, malformed content (invalid JSON, or a value of the
-# wrong type), or jq unavailable for the JSON sources -- is not an error:
-# it prints the fixed "unknown-model" marker and still returns 0, because
-# an honestly-reported unknown is exactly what the reviewer contract's
-# disclosure section needs, not a reason to abort.
+# miss that deployment's actual settings file.
+#
+# The "unknown-model" marker applies to claude and opencode only (codex and
+# agy always have a value). When either cannot resolve one -- missing
+# config file, missing field, malformed content (invalid JSON, or a value
+# of the wrong type), or jq unavailable -- this prints "unknown-model" and
+# still returns 0, because an honestly-reported unknown is exactly what the
+# reviewer contract's disclosure section needs, not a reason to abort.
 #
 # Every value-producing command below is guarded with `|| value=""`. Under
 # set -euo pipefail, a bare `value="$(cmd)"` whose cmd fails (jq on
-# malformed JSON, or a pipeline killed by SIGPIPE) does NOT reliably abort
+# malformed JSON) does NOT reliably abort
 # just this function -- whether it aborts the whole calling shell depends
 # on how the caller happens to invoke resolve_model (a plain call or output
 # redirection propagates the failure via errexit; wrapping the call in
@@ -1448,18 +1449,11 @@ resolve_model() {
 
   case "$cli" in
     codex)
-      config_file="$HOME/.codex/config.toml"
-      if [ -f "$config_file" ]; then
-        # Quits right after the first match instead of piping through
-        # `head -n1`: a separate `head` closing its read end early, while
-        # sed is still writing further lines, can deliver SIGPIPE to sed
-        # and (under pipefail) fail this whole assignment -- which happens
-        # for real once a config has two or more top-level `model =` lines
-        # before any [section] header. Matching and quitting inside the
-        # same sed invocation removes the second process, and therefore
-        # the race, entirely.
-        value="$(sed -n '/^\[/q; /^[[:space:]]*model[[:space:]]*=/{s/^[[:space:]]*model[[:space:]]*=[[:space:]]*"\{0,1\}\([^"]*\)"\{0,1\}[[:space:]]*$/\1/p;q}' "$config_file")" || value=""
-      fi
+      # _write_codex_home_interactive writes this value into the isolated
+      # HOME's config.toml. It goes stale as OpenAI revises models; the
+      # symptom is the codex pane failing to start or erroring on its first
+      # turn.
+      value="gpt-6.2-sol"
       ;;
     opencode)
       config_file="$HOME/.config/opencode/opencode.json"
@@ -1474,15 +1468,11 @@ resolve_model() {
       fi
       ;;
     agy)
-      # agy is the one deliberate exception to this script's "never
-      # hardcode a model" rule: the user pinned agy reviews to Gemini 4
-      # Hydrogen at high thinking effort, independent of whatever model
-      # their own interactive agy session defaults to. The id comes from
-      # `agy models` (agy 1.5.13). It must match the --model value in
-      # launch_reviewer_interactive's agy branch, since this is what the
-      # disclosure section reports. The `-high` suffix is agy's own encoding
-      # of reasoning effort, which is why launch_reviewer_interactive passes
-      # no --effort flag.
+      # The id comes from `agy models` (agy 1.5.13). It must match the
+      # --model value in launch_reviewer_interactive's agy branch, since
+      # this is what the disclosure section reports. The `-high` suffix is
+      # agy's own encoding of reasoning effort, which is why
+      # launch_reviewer_interactive passes no --effort flag.
       value="gemini-4-hydrogen-high"
       ;;
     *)
@@ -1972,25 +1962,14 @@ _write_claude_home_interactive() {
 # granted by hand-writing a .codex/config.toml whose [projects."..."]
 # table marks <reviewer_workdir>'s own absolute path -- not the shared
 # worktree path -- as trusted, generated fresh on every call the same way
-# _write_claude_home_interactive's .claude.json is. When resolve_model
-# codex (run against the real $HOME, which is still $HOME when this
-# function executes) returns a real model, config.toml additionally opens
-# with a single top-level `model = "<value>"` line ahead of that table
-# header (a TOML key after a table header belongs to that table), so the
-# model codex runs comes from the same source as the disclosed one, though
-# from a different call: the prompt coordinates and .roster take their
-# value from cmd_prepare's resolve_model call, this config.toml from a
-# second call made at launch time. Both read the same real
-# ~/.codex/config.toml, so they differ only if the user edits `model`
-# there between prepare and launch (a residual time gap, not closed by
-# any mechanism here). Without it the isolated HOME has no model setting and codex runs
-# its own built-in default, which was measured to differ from the
-# disclosed one (real config gpt-6-sol vs. pane showing "GPT-6-Astra
-# default"). On unknown-model no model line is written and the file stays
-# the two trust lines, leaving the choice to codex's default. Only the
-# `model` key is carried over; personality, model_reasoning_effort,
-# approvals_reviewer and every other top-level key of the real config are
-# deliberately not. Also calls
+# _write_claude_home_interactive's .claude.json is. config.toml opens with
+# two top-level lines ahead of that table header (a TOML key after a table
+# header belongs to that table): `model`, whose value is whatever
+# resolve_model codex prints (the same value the prompt coordinates and
+# .roster carry), and `model_reasoning_effort`, which this function pins
+# itself. codex runs exactly these two settings whatever the user's real
+# ~/.codex/config.toml says, because the isolated HOME carries its own
+# config.toml. Also calls
 # _write_env_scrubbing_zshrc to (re)write .zshrc, as a redundant,
 # idempotent backup of cmd_prepare's own earlier call (see
 # _write_claude_home_interactive's docstring for why that file matters
@@ -2153,15 +2132,15 @@ _write_codex_home_interactive() {
   fi
   mkdir -p "$dir/.codex" || return 1
   ln -sf "$HOME/.codex/auth.json" "$dir/.codex/auth.json" || return 1
-  # Same source as the disclosed model (see docstring). `|| codex_model=""`
-  # keeps a resolve_model failure from aborting under errexit.
-  local codex_model=""
-  codex_model="$(resolve_model codex)" || codex_model=""
+  # Thinking effort of the codex reviewer: the extra-high level, in codex's
+  # own config vocabulary. The single place it is named; the model
+  # resolve_model codex prints must list it as a supported level.
+  local codex_model codex_effort="xhigh"
+  codex_model="$(resolve_model codex)"
   {
-    # Top-level key first: anything after a [table] header belongs to it.
-    if [ -n "$codex_model" ] && [ "$codex_model" != "unknown-model" ]; then
-      printf 'model = "%s"\n' "$codex_model"
-    fi
+    # Top-level keys first: anything after a [table] header belongs to it.
+    printf 'model = "%s"\nmodel_reasoning_effort = "%s"\n' \
+      "$codex_model" "$codex_effort"
     printf '[projects."%s"]\ntrust_level = "trusted"\n' "$reviewer_workdir"
   } > "$dir/.codex/config.toml" || return 1
   mkdir -p "$dir/.codex/rules" || return 1
