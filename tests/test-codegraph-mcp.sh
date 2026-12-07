@@ -38,9 +38,8 @@ if python3 -c "import json,sys; d=json.load(open(sys.argv[1])); cg=d.get('mcp',{
 # ---- opencode platform: mcp.codegraph must be enabled ----
 if python3 -c "import json,sys; d=json.load(open(sys.argv[1])); cg=d.get('mcp',{}).get('codegraph',{}); sys.exit(0 if cg.get('enabled') is True else 1)" "$OPENCODE_SETTINGS"; then pass opencode-mcp-codegraph-enabled; else bad opencode-mcp-codegraph-enabled; fi
 
-# ---- Codex platform: the seed template declares no MCP server. config.toml
-# is seeded only when it does not exist yet, so install.sh registers
-# codegraph with `codex mcp add` (register_codegraph_mcp_codex) instead ----
+# ---- Codex platform: the seed template declares no MCP server; codegraph is
+# registered by register_codegraph_mcp_codex in install.sh (see its header) ----
 if python3 -c "import tomllib,sys; d=tomllib.load(open(sys.argv[1],'rb')); sys.exit(0 if 'mcp_servers' not in d else 1)" "$CODEX_CONFIG"; then pass codex-template-has-no-mcp-servers; else bad codex-template-has-no-mcp-servers; fi
 
 exit $fail

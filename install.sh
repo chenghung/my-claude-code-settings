@@ -478,10 +478,14 @@ register_codegraph_mcp_antigravity() {
 
 # ---------------------------------------------------------------------------
 # codegraph MCP server (Codex CLI). Same shape as register_codegraph_mcp:
-# ask the platform's own CLI. platforms/codex/config.toml is seeded only when
-# $CODEX_HOME/config.toml does not exist yet (seed_managed_file), so a server
-# declared in that template never reaches an existing config; `codex mcp add`
-# writes [mcp_servers.codegraph] into the live config.toml either way.
+# ask the platform's own CLI. seed_managed_file copies
+# platforms/codex/config.toml whole or not at all and never merges it into an
+# existing $CODEX_HOME/config.toml, so a server declared in that template
+# would miss every already-seeded install.
+# Call it after seed_managed_file: `codex mcp add` creates config.toml when it
+# is missing, so running it first would make the seed skip the template (and
+# its superpowers declarations); running it after also restores the server
+# once --force-config re-seeds.
 # `codex mcp get <name>` exits 0 when registered and 1 when not (codex-cli
 # 0.173.0, verified by hand).
 # ---------------------------------------------------------------------------
@@ -1116,14 +1120,13 @@ if [ -n "$want_claude" ] \
 fi
 
 # ---------------------------------------------------------------------------
-# CLI tools bootstrap — runs before any platform deploy because deploy_codex
-# needs the codex CLI (to register the codegraph MCP server and install the
-# superpowers plugin) and deploy_claude needs the claude CLI (to register the
-# codegraph MCP server), and both binaries come from install-cli-tools.sh.
-# A failure here is fatal: the
-# script's own `set -euo pipefail` is enough to abort (no `|| true` or other
-# fallback is added on purpose), because the later deploy steps depend on
-# these CLIs and would otherwise silently no-op or behave unpredictably.
+# CLI tools bootstrap — runs before any platform deploy because the deploy
+# steps call the codex CLI (codegraph MCP registration, superpowers plugin),
+# the claude CLI and the agy CLI (codegraph MCP registration), all installed
+# by install-cli-tools.sh. A failure here is fatal: the script's own
+# `set -euo pipefail` is enough to abort (no `|| true` or other fallback is
+# added on purpose), because the later deploy steps depend on these CLIs and
+# would otherwise silently no-op or behave unpredictably.
 # INSTALL_CLI_TOOLS is a test-only escape hatch (default: run unconditionally)
 # so the test suite can skip real sudo pacman/yay installs and ~/.zshrc
 # rewrites; it is intentionally left out of --help and has no matching

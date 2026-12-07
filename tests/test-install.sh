@@ -50,8 +50,7 @@ chmod +x "$SYNC_EXTERNAL_SKILLS"
 # ---- Codex: every --codex run in this file before the external-skills
 # section goes through run_codex, whose PATH puts a codex stub first, so no
 # run reaches the real codex (deploy_codex calls `codex mcp get/add` to
-# register codegraph). The stub logs each call ($* per line) to
-# CODEX_MCP_STUB_LOG; CODEX_MCP_GET_EXIT sets `mcp get`'s exit code
+# register codegraph). CODEX_MCP_GET_EXIT picks `mcp get`'s exit code
 # (default 1 = not registered). The external-skills section further down
 # uses its own codex stub under a closed PATH.
 CODEX_STUB_BIN="$T/codex-stub-bin"
