@@ -1032,7 +1032,7 @@ for arg in "$@"; do
       printf '  --codex  deploy to Codex; also registers the codegraph MCP server with\n'
       # shellcheck disable=SC2016  # backticks are literal help text, not a command substitution
       printf '           `codex mcp add`, which appends [mcp_servers.codegraph] to an\n'
-      printf '           existing config.toml without a backup when it is missing.\n'
+      printf '           existing config.toml that lacks it, without a backup.\n'
       printf '  --antigravity  deploy to the Antigravity CLI (agy) global config under ~/.gemini.\n'
       printf '  --force-config  re-seed an already-seeded Codex config.toml from the repo\n'
       printf '                  template (backs up the existing file first). Codex-only;\n'
