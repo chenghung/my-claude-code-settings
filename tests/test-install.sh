@@ -50,16 +50,26 @@ chmod +x "$SYNC_EXTERNAL_SKILLS"
 # ---- Codex: every --codex run in this file before the external-skills
 # section goes through run_codex, whose PATH puts a codex stub first, so no
 # run reaches the real codex (deploy_codex calls `codex mcp get/add` to
-# register codegraph). CODEX_MCP_GET_EXIT picks `mcp get`'s exit code
-# (default 1 = not registered). The external-skills section further down
+# register codegraph). The stub reads and writes $CODEX_HOME/config.toml like
+# the real CLI: `mcp get` answers from whether config.toml has the
+# [mcp_servers.<name>] table unless CODEX_MCP_GET_EXIT overrides it; `mcp add`
+# appends that table (creating the file, as the real CLI does) unless
+# CODEX_MCP_ADD_EXIT makes it fail. The external-skills section further down
 # uses its own codex stub under a closed PATH.
 CODEX_STUB_BIN="$T/codex-stub-bin"
 mkdir -p "$CODEX_STUB_BIN"
 cat > "$CODEX_STUB_BIN/codex" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "${CODEX_MCP_STUB_LOG:?}"
+cfg="${CODEX_HOME:?}/config.toml"
 if [ "${1:-}" = "mcp" ] && [ "${2:-}" = "get" ]; then
-  exit "${CODEX_MCP_GET_EXIT:-1}"
+  if [ -n "${CODEX_MCP_GET_EXIT:-}" ]; then exit "$CODEX_MCP_GET_EXIT"; fi
+  if grep -qxF "[mcp_servers.${3:-}]" "$cfg" 2>/dev/null; then exit 0; fi
+  exit 1
+fi
+if [ "${1:-}" = "mcp" ] && [ "${2:-}" = "add" ]; then
+  if [ "${CODEX_MCP_ADD_EXIT:-0}" != "0" ]; then exit "$CODEX_MCP_ADD_EXIT"; fi
+  printf '\n[mcp_servers.%s]\ncommand = "codegraph"\nargs = ["serve", "--mcp"]\n' "${3:-}" >> "$cfg"
 fi
 exit 0
 STUB
@@ -126,6 +136,7 @@ run_codex "$T/log_codex_mcp1" --no-external
 unset CODEX_MCP_GET_EXIT
 if grep -qxF 'mcp add codegraph -- codegraph serve --mcp' "$CODEX_MCP_STUB_LOG"; then pass codex-mcp-registers-when-absent; else bad codex-mcp-registers-when-absent; fi
 if grep -qF 'CREATED  codegraph MCP server registered (codex)' "$T/log_codex_mcp1"; then pass codex-mcp-registers-reported; else bad codex-mcp-registers-reported; fi
+if grep -qxF '[marketplaces.superpowers-dev]' "$CODEX_HOME/config.toml" && grep -qxF '[mcp_servers.codegraph]' "$CODEX_HOME/config.toml"; then pass codex-mcp-fresh-keeps-template; else bad codex-mcp-fresh-keeps-template; fi
 
 # Scenario B: codegraph already registered (mcp get exits 0) -> install.sh
 # must ask (`mcp get codegraph`) and must NOT call `codex mcp add`.
@@ -136,6 +147,36 @@ run_codex "$T/log_codex_mcp2" --no-external
 unset CODEX_MCP_GET_EXIT
 if grep -qxF 'mcp get codegraph' "$CODEX_MCP_STUB_LOG" && ! grep -q '^mcp add' "$CODEX_MCP_STUB_LOG"; then pass codex-mcp-skips-when-registered; else bad codex-mcp-skips-when-registered; fi
 if grep -qF 'OK       codegraph MCP server already registered (codex)' "$T/log_codex_mcp2"; then pass codex-mcp-skips-reported; else bad codex-mcp-skips-reported; fi
+
+# Scenario C: existing config.toml with a custom field and no codegraph (the
+# original bug: registering before the seed made the seed skip the template).
+# The stub is stateful, so the second run sees the table the first one added.
+export CODEX_HOME="$T/codex-mcp-existing"
+mkdir -p "$CODEX_HOME"
+printf 'model = "custom-model"\n' > "$CODEX_HOME/config.toml"
+: > "$CODEX_MCP_STUB_LOG"
+run_codex "$T/log_codex_mcp3" --no-external
+run_codex "$T/log_codex_mcp4" --no-external
+if grep -qxF 'model = "custom-model"' "$CODEX_HOME/config.toml"; then pass codex-mcp-existing-keeps-custom; else bad codex-mcp-existing-keeps-custom; fi
+if [ "$(grep -cxF '[mcp_servers.codegraph]' "$CODEX_HOME/config.toml")" = 1 ] && [ "$(grep -c '^mcp add' "$CODEX_MCP_STUB_LOG")" = 1 ]; then pass codex-mcp-existing-registers-once; else bad codex-mcp-existing-registers-once; fi
+if grep -qF 'OK       codegraph MCP server already registered (codex)' "$T/log_codex_mcp4"; then pass codex-mcp-existing-second-run-ok; else bad codex-mcp-existing-second-run-ok; fi
+
+# Scenario D: --force-config on Scenario C's CODEX_HOME backs up the file,
+# re-seeds the template, and registers codegraph again.
+: > "$CODEX_MCP_STUB_LOG"
+run_codex "$T/log_codex_mcp5" --no-external --force-config
+if test -f "$CODEX_HOME/config.toml.pre-force-config.bak"; then pass codex-mcp-force-config-backup; else bad codex-mcp-force-config-backup; fi
+if grep -qxF 'mcp add codegraph -- codegraph serve --mcp' "$CODEX_MCP_STUB_LOG" && grep -qxF '[marketplaces.superpowers-dev]' "$CODEX_HOME/config.toml" && grep -qxF '[mcp_servers.codegraph]' "$CODEX_HOME/config.toml"; then pass codex-mcp-force-config-reregisters; else bad codex-mcp-force-config-reregisters; fi
+
+# Scenario E: `codex mcp add` fails -> WARNING, install continues (exit 0,
+# summary still printed).
+export CODEX_HOME="$T/codex-mcp-addfail"
+: > "$CODEX_MCP_STUB_LOG"
+export CODEX_MCP_ADD_EXIT=1
+rc=0
+run_codex "$T/log_codex_mcp6" --no-external || rc=$?
+unset CODEX_MCP_ADD_EXIT
+if [ "$rc" = 0 ] && grep -qF 'WARNING  failed to register codegraph MCP server with codex' "$T/log_codex_mcp6" && grep -qF '=== Summary ===' "$T/log_codex_mcp6"; then pass codex-mcp-add-failure-warns-and-continues; else bad codex-mcp-add-failure-warns-and-continues; fi
 export CODEX_HOME="$T/codex"
 
 # ---- opencode ----

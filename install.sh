@@ -47,6 +47,11 @@
 #     openspec itself remove the openspec skills it no longer needs. It runs
 #     in a throwaway directory that is deleted afterwards, and has no
 #     confirmation prompt or dry-run: --no-external skips it entirely.
+#
+# Not in that list because it only adds: deploy_codex runs `codex mcp add`,
+# which appends [mcp_servers.codegraph] to an existing Codex config.toml that
+# lacks it, with no backup; the rest of the file is left as is (codex-cli
+# 0.173.0, verified by hand).
 
 set -euo pipefail
 IFS=$'\n\t'
@@ -1024,6 +1029,10 @@ for arg in "$@"; do
     --no-confirm) no_confirm=1 ;;
     -h|--help)
       printf 'Usage: install.sh [--claude] [--codex] [--opencode] [--antigravity] [--all] [--no-external] [--force-config] [--no-confirm]\n'
+      printf '  --codex  deploy to Codex; also registers the codegraph MCP server with\n'
+      # shellcheck disable=SC2016  # backticks are literal help text, not a command substitution
+      printf '           `codex mcp add`, which appends [mcp_servers.codegraph] to an\n'
+      printf '           existing config.toml without a backup when it is missing.\n'
       printf '  --antigravity  deploy to the Antigravity CLI (agy) global config under ~/.gemini.\n'
       printf '  --force-config  re-seed an already-seeded Codex config.toml from the repo\n'
       printf '                  template (backs up the existing file first). Codex-only;\n'
@@ -1184,9 +1193,10 @@ printf '  created:  %d\n' "$count_created"
 printf '  ok:       %d\n' "$count_ok"
 printf '  skipped:  %d\n' "$count_skipped"
 
-# codegraph 的索引是逐專案的，install.sh 只負責幫本次選取的平台接上 codegraph
-# 的 MCP server，不會替任何專案建立索引，故在此提醒使用者後續自行執行。
-printf '\n提示：本次已為你選取的平台接上 codegraph 的 MCP server，但索引是逐專案\n'
-printf '      進行的，並不包含在這次安裝內。想在某個專案使用 codegraph，請到該\n'
-printf '      專案根目錄執行一次「codegraph init」；已經有 .codegraph/ 目錄的專案\n'
-printf '      不需要重跑。\n'
+# codegraph 的索引是逐專案的，install.sh 只負責幫本次選取的平台登記 codegraph
+# 的 MCP server，不會替任何專案建立索引，故在此提醒使用者後續自行執行。登記
+# 失敗只印 WARNING、不中止安裝，所以這段提示不宣稱登記成功。
+printf '\n提示：本次已為你選取的平台登記 codegraph 的 MCP server（上方若有平台印出\n'
+printf '      登記失敗的 WARNING，修正後重跑 install.sh 即可）。索引是逐專案進行的，\n'
+printf '      並不包含在這次安裝內。想在某個專案使用 codegraph，請到該專案根目錄\n'
+printf '      執行一次「codegraph init」；已經有 .codegraph/ 目錄的專案不需要重跑。\n'
