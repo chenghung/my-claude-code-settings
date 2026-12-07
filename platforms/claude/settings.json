@@ -126,7 +126,7 @@
     "phpactor@claude-code-lsps": true,
     "php-lsp@claude-plugins-official": true,
     "code-review@claude-plugins-official": true,
-    "github@claude-plugins-official": true,
+    "github@claude-plugins-official": false,
     "teams-channel-post-writer@daymade-skills": true,
     "example-skills@anthropic-agent-skills": true,
     "document-skills@anthropic-agent-skills": true,
