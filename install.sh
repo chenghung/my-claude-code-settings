@@ -48,8 +48,8 @@
 #     in a throwaway directory that is deleted afterwards, and has no
 #     confirmation prompt or dry-run: --no-external skips it entirely.
 #
-# Not in that list because it only adds: deploy_codex runs `codex mcp add`,
-# which appends [mcp_servers.codegraph] to an existing Codex config.toml that
+# Not in that list because it only adds: register_codegraph_mcp_codex (from
+# deploy_codex) runs `codex mcp add`, which appends [mcp_servers.codegraph] to an existing Codex config.toml that
 # lacks it, with no backup; the rest of the file is left as is (codex-cli
 # 0.173.0, verified by hand).
 
@@ -1195,8 +1195,9 @@ printf '  skipped:  %d\n' "$count_skipped"
 
 # codegraph 的索引是逐專案的，install.sh 只負責幫本次選取的平台登記 codegraph
 # 的 MCP server，不會替任何專案建立索引，故在此提醒使用者後續自行執行。登記
-# 失敗只印 WARNING、不中止安裝，所以這段提示不宣稱登記成功。
-printf '\n提示：本次已為你選取的平台登記 codegraph 的 MCP server（上方若有平台印出\n'
-printf '      登記失敗的 WARNING，修正後重跑 install.sh 即可）。索引是逐專案進行的，\n'
-printf '      並不包含在這次安裝內。想在某個專案使用 codegraph，請到該專案根目錄\n'
-printf '      執行一次「codegraph init」；已經有 .codegraph/ 目錄的專案不需要重跑。\n'
+# 失敗或 CLI 不存在都只印 WARNING、不中止安裝，所以提示把讀者指向上方的 WARNING。
+printf '\n提示：本次已嘗試為你選取的平台登記 codegraph 的 MCP server（上方若有平台印出\n'
+printf '      codegraph 登記相關的 WARNING，例如 CLI 不存在或登記失敗，修正後重跑\n'
+printf '      install.sh 即可）。索引是逐專案進行的，並不包含在這次安裝內。想在\n'
+printf '      某個專案使用 codegraph，請到該專案根目錄執行一次「codegraph init」；\n'
+printf '      已經有 .codegraph/ 目錄的專案不需要重跑。\n'

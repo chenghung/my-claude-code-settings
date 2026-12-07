@@ -148,8 +148,9 @@ unset CODEX_MCP_GET_EXIT
 if grep -qxF 'mcp get codegraph' "$CODEX_MCP_STUB_LOG" && ! grep -q '^mcp add' "$CODEX_MCP_STUB_LOG"; then pass codex-mcp-skips-when-registered; else bad codex-mcp-skips-when-registered; fi
 if grep -qF 'OK       codegraph MCP server already registered (codex)' "$T/log_codex_mcp2"; then pass codex-mcp-skips-reported; else bad codex-mcp-skips-reported; fi
 
-# Scenario C: existing config.toml with a custom field and no codegraph (the
-# original bug: registering before the seed made the seed skip the template).
+# Scenario C: an already-seeded config.toml with a custom field and no
+# codegraph (the original bug: a server declared only in the template never
+# reached such installs). Registration order is guarded by A and D, not here.
 # The stub is stateful, so the second run sees the table the first one added.
 export CODEX_HOME="$T/codex-mcp-existing"
 mkdir -p "$CODEX_HOME"
@@ -165,7 +166,7 @@ if grep -qF 'OK       codegraph MCP server already registered (codex)' "$T/log_c
 # re-seeds the template, and registers codegraph again.
 : > "$CODEX_MCP_STUB_LOG"
 run_codex "$T/log_codex_mcp5" --no-external --force-config
-if test -f "$CODEX_HOME/config.toml.pre-force-config.bak"; then pass codex-mcp-force-config-backup; else bad codex-mcp-force-config-backup; fi
+if grep -qxF 'model = "custom-model"' "$CODEX_HOME/config.toml.pre-force-config.bak" 2>/dev/null; then pass codex-mcp-force-config-backup; else bad codex-mcp-force-config-backup; fi
 if grep -qxF 'mcp add codegraph -- codegraph serve --mcp' "$CODEX_MCP_STUB_LOG" && grep -qxF '[marketplaces.superpowers-dev]' "$CODEX_HOME/config.toml" && grep -qxF '[mcp_servers.codegraph]' "$CODEX_HOME/config.toml"; then pass codex-mcp-force-config-reregisters; else bad codex-mcp-force-config-reregisters; fi
 
 # Scenario E: `codex mcp add` fails -> WARNING, install continues (exit 0,
