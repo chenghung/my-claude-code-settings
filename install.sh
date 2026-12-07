@@ -1119,8 +1119,8 @@ fi
 # CLI tools bootstrap — runs before any platform deploy because deploy_codex
 # needs the codex CLI (to register the codegraph MCP server and install the
 # superpowers plugin) and deploy_claude needs the claude CLI (to register the
-# codegraph MCP server), and both
-# binaries come from install-cli-tools.sh. A failure here is fatal: the
+# codegraph MCP server), and both binaries come from install-cli-tools.sh.
+# A failure here is fatal: the
 # script's own `set -euo pipefail` is enough to abort (no `|| true` or other
 # fallback is added on purpose), because the later deploy steps depend on
 # these CLIs and would otherwise silently no-op or behave unpredictably.

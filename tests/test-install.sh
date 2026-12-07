@@ -136,6 +136,7 @@ export CODEX_MCP_GET_EXIT=0
 run_codex "$T/log_codex_mcp2" --no-external
 unset CODEX_MCP_GET_EXIT
 if grep -qxF 'mcp get codegraph' "$CODEX_MCP_STUB_LOG" && ! grep -q '^mcp add' "$CODEX_MCP_STUB_LOG"; then pass codex-mcp-skips-when-registered; else bad codex-mcp-skips-when-registered; fi
+if grep -qF 'OK       codegraph MCP server already registered (codex)' "$T/log_codex_mcp2"; then pass codex-mcp-skips-reported; else bad codex-mcp-skips-reported; fi
 export CODEX_HOME="$T/codex"
 
 # ---- opencode ----
