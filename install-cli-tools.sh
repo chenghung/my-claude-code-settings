@@ -387,10 +387,10 @@ fi
 #      寫入 codegraph 的 prompt-hook。檔案內容是 merge 的，repo 原始檔不會
 #      被改壞，但 opencode.json 的 symlink 一旦消失，該檔案就永久脫離 repo
 #      管理，之後 install.sh 只會回報 CONFLICT 並跳過。本 repo
-#      的 codegraph MCP 接線改採宣告式：codex 走
-#      platforms/codex/config.toml、opencode 走
-#      platforms/opencode/opencode.json、Claude Code 走 install.sh 裡的
-#      `claude mcp add`，完全不需要 codegraph install 子指令。
+#      的 codegraph MCP 接線完全不需要 codegraph install 子指令：opencode
+#      宣告於 platforms/opencode/opencode.json；Claude Code、Codex、
+#      Antigravity 由 install.sh 分別以 `claude mcp add`、`codex mcp add`、
+#      `agy mcp add` 登記。
 #      附註：`codegraph upgrade` 內部會自動執行 `codegraph install
 #      --refresh`，但已實測 --refresh 不會動到上述 symlink，故呼叫
 #      upgrade 本身是安全的，這點與直接呼叫 codegraph install 不同。
