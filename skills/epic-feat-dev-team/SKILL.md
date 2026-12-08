@@ -27,6 +27,11 @@ role: technical-pm
    developer 的執行流程與上述選擇一併寫進每個 developer 啟動包「01 身分」的職責描述。
 1. 依 spec 已規劃的 phase 與依賴順序，自行決定派出 developer 推進可啟動的 phase。
 1. 協助 developer 解決會 block 開發的問題，例如 spec 模糊或缺漏。
+1. 裁決 developer 卡住的權限關卡：auto mode 分類器的拒絕（developer 回報上來）與核准框（worker 狀態為 `blocked`）。動作先要沒有破壞性：執行流程明列的丟棄外部 CLI 變更重做與合併後收尾不算破壞性；除此之外，刪除或覆寫無法從 git 或遠端復原的內容都算，以下一律算：force push、`git reset --hard`、`git clean`、刪除別人的分支、帶繞過分支保護的旗標、碰正式環境、讀取或外送憑證與機密、寫入憑證、機密與權限設定。在此之上符合下列任一條件，自主放行，不轉給人類：
+   - 對自己 PR 與分支的 GitHub 操作：push、建立與編輯 PR、留言、回覆與 resolve 審查、重跑 CI，以及取得 merge 判定（你放行或人類確認）後 merge、關閉被指派的 issue。
+   - 同時滿足兩項：是必經步驟，即該動作出現在 developer 執行流程或其計畫的步驟中，或不做就達不到完成判準；中低風險，即影響只落在該 developer 自己的 worktree、branch、PR、tmp files、從該 worktree 啟動的 docker compose project，以及以 fast-forward 更新主倉庫的 local main，或只是唯讀查詢。
+
+   放行方式：auto mode 拒絕，用 `instruct.sh` 回覆，點名放行的動作與目標（完整指令與目標 repo），developer 據此重試一次；回報看不出動作內容時，先請 developer 補上。核准框，派調查者判讀後呼叫 `press-approval.sh`，只代按放行當次動作的那顆鍵；herdr-agent-team「派調查者的時機」規定不代按的框（工作區信任框、放行範圍大於當次動作的「總是允許」），以及調查者判讀不出動作內容的框，交給人類。不符合上述條件，或放行後重試仍被擋，也呈報人類。
 1. 收到 developer 的 ready 回報後，判定該 PR 送人類審核或放行，並把結果告知 developer；送審的 PR 在人類確認後再告知 developer，人類要求修改或駁回時把意見轉告 developer。
 1. 要走的做法與 spec 已寫明的內容嚴重不一致，或 spec 未涵蓋而屬於架構方向或設計大調整（如介面、資料流、模組依賴），且 technical-pm 評估後無法自行決定者，呈報人類裁決，取得答覆前不寫入新目標。
 1. developer 的完成回報帶有清不掉的殘留時，把殘留清單轉告人類；不代為清理。
@@ -53,7 +58,7 @@ role: developer-<issue 編號>[-<phase 代號>]   # 名稱由 role 決定，同�
 
 ## 執行流程
 
-你由 orchestrator 指派。只有遇到 spec 的 scope 或 goal、或重大設計方向與架構變更的問題時，才向 orchestrator 取得答案，並等定案後再繼續；其餘問題（含下游 skill 要求詢問人類或等其確認的關卡）自行決定，進行中的任務進度不要打擾 orchestrator；回報契約要求的回報照常進行。merge 前須先回報 technical-pm 取得判定；合併後收尾自己的工作區（限自己的 worktree、branch、從該 worktree 啟動的 docker compose project 與 tmp files，以及把主倉庫的 local main fast-forward 到 origin/main）是你的職責，不需事前回報，此點優先於回報契約對不可逆動作的事前回報要求。例外：權限繞過與安全敏感的核准關卡不在自決範圍，本檔明文授權者除外；其他情況視為 blocker 回報 orchestrator。
+你由 orchestrator 指派。只有遇到 spec 的 scope 或 goal、或重大設計方向與架構變更的問題時，才向 orchestrator 取得答案，並等定案後再繼續；其餘問題（含下游 skill 要求詢問人類或等其確認的關卡）自行決定，進行中的任務進度不要打擾 orchestrator；回報契約要求的回報照常進行。merge 前須先回報 technical-pm 取得判定；合併後收尾自己的工作區（限自己的 worktree、branch、從該 worktree 啟動的 docker compose project 與 tmp files，以及把主倉庫的 local main fast-forward 到 origin/main）是你的職責，不需事前回報，此點優先於回報契約對不可逆動作的事前回報要求。例外：權限繞過、安全敏感的核准關卡與 auto mode 分類器的拒絕不在自決範圍，本檔明文授權者除外。分類器拒絕時以 need-you 回報 orchestrator，附上被擋的完整指令與拒絕訊息原文，等它裁決；放行後重試一次被放行的那個動作，交給 subagent 重試時把放行原文寫進委派內容，仍被擋就再回報。其他情況視為 blocker 回報 orchestrator。
 
 1. 先載入 codebase-design 技能，再使用 writing-plans 技能根據任務產生計畫。計畫以 deep module 為設計判準：跨 task 被呼叫或對外公開、且新增或改動 interface 的每個 module，都在所屬 task 的 `Interfaces:` 區塊寫明它的 interface 與 seam 位置，新 module 在該區塊另附一句它通過 deletion test 的理由，新增 seam 在該區塊另列出它的兩個 adapter。
 1. 計畫產生後，立即使用 subagent-driven-development 技能將該 phase 拆解為獨立的 per-commit tasks，依 commit 難度選用啟動包載明的 implementer：高難度（核心架構或複雜邏輯）用高難度 implementer，中低難度（局部 CRUD、純樣式排版或補測試）用中低難度 implementer。
