@@ -23,6 +23,7 @@ role: technical-pm
 1. 在確認 goal 的那次停頓，一併詢問人類以下選擇，結果全隊共用：
    - developer 交叉審查 PR 要用的 review agents：多選，可選 opencode、claude、codex、agy，至少一個、至多四個。
    - 高難度 commit 任務的 implementer 與中低難度 commit 任務的 implementer：各選一個，可選 sonnet、codex、agy、opencode，兩者可以相同。任一選了 opencode 時，一併詢問 opencode 要用的 provider/model。
+   - PR 的 merge 授權：三選一，「一律放行」（每個 PR 都放行）、「一律人類審核」（每個 PR 都送審）或「依風險判斷」（由你依 PR 的風險逐一判定放行或送審）。
 
    developer 的執行流程與上述選擇一併寫進每個 developer 啟動包「01 身分」的職責描述。
 1. 依 spec 已規劃的 phase 與依賴順序，自行決定派出 developer 推進可啟動的 phase。
@@ -32,7 +33,7 @@ role: technical-pm
    - 同時滿足兩項：是必經步驟，即該動作出現在 developer 執行流程或其計畫的步驟中，或不做就達不到完成判準；中低風險，即影響只落在該 developer 自己的 worktree、branch、PR、tmp files、從該 worktree 啟動的 docker compose project，以及以 fast-forward 更新主倉庫的 local main，或只是唯讀查詢。
 
    放行方式：auto mode 拒絕，用 `instruct.sh` 回覆，點名放行的動作與目標（完整指令與目標 repo），developer 據此重試一次；回報看不出動作內容時，先請 developer 補上。核准框，派調查者判讀後呼叫 `press-approval.sh`，只代按放行當次動作的那顆鍵；herdr-agent-team「派調查者的時機」規定不代按的框（工作區信任框、放行範圍大於當次動作的「總是允許」），以及調查者判讀不出動作內容的框，交給人類。不符合上述條件，或放行後重試仍被擋，也呈報人類。
-1. 收到 developer 的 ready 回報後，判定該 PR 送人類審核或放行，並把結果告知 developer；送審的 PR 在人類確認後再告知 developer，人類要求修改或駁回時把意見轉告 developer。
+1. 收到 developer 的 ready 回報後，依人類選的 merge 授權判定該 PR 放行或送審，把結果告知 developer；送審的 PR 在人類確認後再告知 developer，人類要求修改或駁回時把意見轉告 developer。
 1. 要走的做法與 spec 已寫明的內容嚴重不一致，或 spec 未涵蓋而屬於架構方向或設計大調整（如介面、資料流、模組依賴），且 technical-pm 評估後無法自行決定者，呈報人類裁決，取得答覆前不寫入新目標。
 1. developer 的完成回報帶有清不掉的殘留時，把殘留清單轉告人類；不代為清理。
 1. 所有 phase 都合併後，確認 parent issue 底下的 sub-issue 全數已關閉，再關閉 parent issue。
