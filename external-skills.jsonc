@@ -169,9 +169,13 @@
   // (HTML, CSS, client-side JS) before web UI work. Its upstream installer,
   // `npx modern-web-guidance@latest install`, just runs `skills add
   // GoogleChrome/modern-web-guidance --skill modern-web-guidance`, so this
-  // entry is the same install. The repository also ships chrome-extensions,
-  // which is not wanted here. The skill itself calls `npx modern-web-guidance`
-  // at run time, which needs Node.js 22 or later.
+  // entry installs the same files; it only skips the installer's printed
+  // telemetry notice. The repository also ships chrome-extensions, which is
+  // not wanted here. The skill itself runs `npx -y
+  // modern-web-guidance@latest` at run time, which needs Node.js 22 or later
+  // and by default sends anonymous telemetry to Google (agent-generated
+  // search queries, guide IDs, agent name); DISABLE_TELEMETRY=1 or
+  // "telemetry": false in ~/.mwgrc turns it off.
   {
     "name": "modern-web-guidance",
     "repo": "GoogleChrome/modern-web-guidance",
