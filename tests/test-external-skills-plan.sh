@@ -450,13 +450,13 @@ known${TAB}gamma${TAB}claude
 known${TAB}delta${TAB}claude opencode
 known${TAB}eps${TAB}claude codex opencode antigravity"
 
-# Case 17: real manifest, all four platforms -> exit 0 and 8 group records
+# Case 17: real manifest, all four platforms -> exit 0 and 9 group records
 run_plan "$REAL_LIST" "$REPO" claude codex opencode antigravity
 real_groups="$(grep -c '^group'"${TAB}" <<< "$OUT" || true)"
-if [[ "$RC" -eq 0 && "$real_groups" -eq 8 ]]; then
-  pass real-list-eight-groups
+if [[ "$RC" -eq 0 && "$real_groups" -eq 9 ]]; then
+  pass real-list-nine-groups
 else
-  bad real-list-eight-groups
+  bad real-list-nine-groups
   printf '  rc=%s groups=%s\n  stderr: %s\n' "$RC" "$real_groups" "$ERR" >&2
 fi
 if [[ "$OUT" == *"group${TAB}amElnagdy/delegate-skills${TAB}claude-code${TAB}codex-delegate agy-delegate opencode-delegate"* ]]; then
