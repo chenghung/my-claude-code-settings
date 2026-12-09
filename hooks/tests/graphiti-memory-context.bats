@@ -20,8 +20,11 @@ STUB
   export PATH="$STUB_BIN:$PATH"
   # Shadow guard: the hook must reach the stub, never a real server.
   [ "$(command -v curl)" = "$STUB_BIN/curl" ]
-  # Keep git discovery inside the test dir and away from user config.
-  export GIT_CEILING_DIRECTORIES="$BATS_TEST_TMPDIR"
+  # Keep git discovery inside the test dir and away from user config. The
+  # ceiling is the test dir's parent: git still searches above a cwd that
+  # equals the ceiling, and the hook runs git in the parent of each repo.
+  GIT_CEILING_DIRECTORIES="$(dirname "$BATS_TEST_TMPDIR")"
+  export GIT_CEILING_DIRECTORIES
   export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 }
 
@@ -60,7 +63,7 @@ run_hook() {
   [[ "$output" == *'- project: `proj_1-a`'* ]]
   [[ "$output" == *'- cross-project: `personal`'* ]]
   [[ "$output" == *'`group_ids` set to both groups above'* ]]
-  [[ "$output" == *'facts that hold only for this project go to the project group'* ]]
+  [[ "$output" == *'what holds only for this project goes to the project group'* ]]
   [[ "$output" == *'`episode_body` is written in English'* ]]
   [[ "$output" == *'`add_memory`'* ]]
 }
@@ -92,6 +95,46 @@ run_hook() {
 }
 
 # shellcheck disable=SC2016 # backticks in the single-quoted patterns are literal Markdown
+@test "repo nested inside another repo uses the outer repo's group" {
+  make_repo "$BATS_TEST_TMPDIR/outer"
+  make_repo "$BATS_TEST_TMPDIR/outer/inner"
+  run run_hook "$BATS_TEST_TMPDIR/outer/inner"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'- project: `outer`'* ]]
+  [[ "$output" != *'inner'* ]]
+}
+
+# shellcheck disable=SC2016 # backticks in the single-quoted patterns are literal Markdown
+@test "repo nested two levels deep uses the outermost repo's group" {
+  make_repo "$BATS_TEST_TMPDIR/outer"
+  make_repo "$BATS_TEST_TMPDIR/outer/mid"
+  make_repo "$BATS_TEST_TMPDIR/outer/mid/inner"
+  run run_hook "$BATS_TEST_TMPDIR/outer/mid/inner"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'- project: `outer`'* ]]
+}
+
+# shellcheck disable=SC2016 # backticks in the single-quoted patterns are literal Markdown
+@test "linked worktree of a nested repo uses the outer repo's group" {
+  make_repo "$BATS_TEST_TMPDIR/outer"
+  make_repo "$BATS_TEST_TMPDIR/outer/inner"
+  git -C "$BATS_TEST_TMPDIR/outer/inner" worktree add -q -b wt "$BATS_TEST_TMPDIR/inner-wt"
+  run run_hook "$BATS_TEST_TMPDIR/inner-wt"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'- project: `outer`'* ]]
+}
+
+# shellcheck disable=SC2016 # backticks in the single-quoted patterns are literal Markdown
+@test "repo nested inside a linked worktree uses that worktree's main repo" {
+  make_repo "$BATS_TEST_TMPDIR/outer"
+  git -C "$BATS_TEST_TMPDIR/outer" worktree add -q -b wt "$BATS_TEST_TMPDIR/outer-wt"
+  make_repo "$BATS_TEST_TMPDIR/outer-wt/inner"
+  run run_hook "$BATS_TEST_TMPDIR/outer-wt/inner"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'- project: `outer`'* ]]
+}
+
+# shellcheck disable=SC2016 # backticks in the single-quoted patterns are literal Markdown
 @test "outside a repo: only personal" {
   mkdir -p "$BATS_TEST_TMPDIR/plain"
   run run_hook "$BATS_TEST_TMPDIR/plain"
@@ -118,4 +161,15 @@ run_hook() {
   [[ "$output" == *'**Write** with `add_memory`'* ]]
   [[ "$output" != *'get_episodes'* ]]
   [[ "$output" != *'Confirm each write'* ]]
+}
+
+@test "write rules are a closed list and exclude the process behind an outcome" {
+  run run_hook "$BATS_TEST_TMPDIR"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'earlier work'* ]]
+  [[ "$output" == *'on the same feature or bug'* ]]
+  [[ "$output" == *'only for these:'* ]]
+  [[ "$output" == *'the outcome of a feature or bug fix once merged'* ]]
+  [[ "$output" == *'**Do not write**: the process behind an outcome'* ]]
+  [[ "$output" != *'record its conclusion and open questions'* ]]
 }
