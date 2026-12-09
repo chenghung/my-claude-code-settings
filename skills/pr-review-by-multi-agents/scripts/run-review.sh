@@ -1468,12 +1468,12 @@ resolve_model() {
       fi
       ;;
     agy)
-      # The id comes from `agy models` (agy 1.5.13). It must match the
+      # The id comes from `agy models` (agy 1.5.27). It must match the
       # --model value in launch_reviewer_interactive's agy branch, since
-      # this is what the disclosure section reports. The `-high` suffix is
+      # this is what the disclosure section reports. The `-xhigh` suffix is
       # agy's own encoding of reasoning effort, which is why
       # launch_reviewer_interactive passes no --effort flag.
-      value="gemini-4-hydrogen-high"
+      value="gemini-4-neon-xhigh"
       ;;
     *)
       ;;
@@ -3076,7 +3076,7 @@ launch_reviewer_interactive() {
       # as a deliberate, user-directed tradeoff, not one independently
       # verified safe the way those two findings were.
       cmd=(herdr agent start "$agent_name" --kind agy --pane "$pane_id" \
-        -- --add-dir "$reviewer_workdir" --model gemini-4-hydrogen-high \
+        -- --add-dir "$reviewer_workdir" --model gemini-4-neon-xhigh \
         --dangerously-skip-permissions)
       ;;
   esac
