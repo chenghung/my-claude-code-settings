@@ -8,10 +8,12 @@
 # are not reachable.
 #
 # stdin: the hook's JSON input; only `cwd` is read (falls back to $PWD).
-# Project group: basename of the repo's main worktree, so every worktree of a
-# repo shares one group, with each byte outside A-Za-z0-9_- replaced by '-'
-# (graphiti-core accepts only ^[a-zA-Z0-9_-]+$). Outside a git repo only the
-# shared `personal` group is offered.
+# Project group: basename of the main worktree of the outermost repo that
+# contains the session's repo, so every worktree of a repo shares one group and
+# a repo nested inside another's working tree (e.g. voice-fusion/backend)
+# shares the outer repo's group; submodules are not merged. Each byte outside
+# A-Za-z0-9_- is replaced by '-' (graphiti-core accepts only ^[a-zA-Z0-9_-]+$).
+# Outside a git repo only the shared `personal` group is offered.
 # Always exits 0: a memory hint must never block a session.
 set -uo pipefail
 
@@ -25,22 +27,35 @@ if command -v jq > /dev/null 2>&1; then
 fi
 [ -n "$cwd" ] || cwd="$PWD"
 
+main_worktree() {
+  git -C "$1" worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p'
+}
+
 project_group=""
-main_worktree="$(git -C "$cwd" worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')"
-if [ -n "$main_worktree" ]; then
-  project_group="$(printf '%s' "${main_worktree##*/}" | LC_ALL=C tr -c 'A-Za-z0-9_-' '-')"
+repo="$(main_worktree "$cwd")"
+# show-toplevel of the parent is a strict ancestor, so the walk ends; the
+# inequality stops it at /.
+while [ -n "$repo" ] \
+  && outer="$(git -C "$repo/.." rev-parse --show-toplevel 2>/dev/null)" \
+  && [ -n "$outer" ] && [ "$outer" != "$repo" ]; do
+  repo="$outer"
+done
+[ -z "$repo" ] || repo="$(main_worktree "$repo")"
+if [ -n "$repo" ]; then
+  project_group="$(printf '%s' "${repo##*/}" | LC_ALL=C tr -c 'A-Za-z0-9_-' '-')"
 fi
 
+personal_rule="what holds across projects goes to \`personal\`."
 if [ -n "$project_group" ]; then
   groups="- project: \`${project_group}\`
 - cross-project: \`personal\`"
   search_groups="both groups above"
-  group_rule="facts that hold only for this project go to the project group;
-cross-project personal preferences, working habits and tool knowledge go to \`personal\`."
+  group_rule="what holds only for this project goes to the project group;
+${personal_rule}"
 else
   groups="- cross-project: \`personal\`"
   search_groups="\`personal\`"
-  group_rule="cross-project personal preferences, working habits and tool knowledge go to \`personal\`."
+  group_rule="$personal_rule"
 fi
 
 cat <<EOF
@@ -49,18 +64,25 @@ cat <<EOF
 The graphiti MCP tools are available. Groups for this session:
 ${groups}
 
-**Search**: when starting a task where past decisions, preferences or conventions
-could change the approach, call \`search_memory_facts\` / \`search_nodes\` with
+**Search**: when starting a task where past decisions, workflow habits, earlier work
+on the same feature or bug, or the known behavior of a tool or environment could
+change the approach, call \`search_memory_facts\` / \`search_nodes\` with
 \`group_ids\` set to ${search_groups}. Memory can be stale: when it conflicts with
 the current code or files, the files win.
 
-**Write** with \`add_memory\` when:
-- the user makes or confirms a decision, or states a preference
-- you establish a non-obvious fact (environment quirk, root cause, actual behavior of an external tool)
-- a task finishes: record its conclusion and open questions
+**Write** with \`add_memory\` only for these:
+- a decision the user makes or confirms that sets direction beyond the current task,
+  with its reason
+- a development workflow habit or method the user states or confirms
+- the outcome of a feature or bug fix once merged, or confirmed done by the user:
+  what it delivered; for a bug, its root cause and fix
+- actual behavior of a tool or environment that holds across projects and would
+  change how you work next time
 
-**Do not write**: code content readable from the repo, rules already in CLAUDE.md or
-rules files, transient state, any key, token, password or other people's personal data.
+**Do not write**: the process behind an outcome (how a task was split, the back-and-forth
+of a design discussion, open questions), code content readable from the repo, rules
+already in CLAUDE.md or rules files, transient state, any key, token, password or other
+people's personal data.
 
 **Group**: ${group_rule}
 
