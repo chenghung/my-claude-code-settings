@@ -101,7 +101,7 @@ run_hook() {
   run run_hook "$BATS_TEST_TMPDIR/outer/inner"
   [ "$status" -eq 0 ]
   [[ "$output" == *'- project: `outer`'* ]]
-  [[ "$output" != *'inner'* ]]
+  [[ "$output" != *'- project: `inner`'* ]]
 }
 
 # shellcheck disable=SC2016 # backticks in the single-quoted patterns are literal Markdown
@@ -163,13 +163,22 @@ run_hook() {
   [[ "$output" != *'Confirm each write'* ]]
 }
 
+# flat <text>: the text with each run of spaces and newlines collapsed to one
+# space, so phrase assertions survive rewrapping of the hook text.
+flat() { printf '%s' "$1" | tr -s ' \n' '  '; }
+
+@test "search covers every kept memory category" {
+  run run_hook "$BATS_TEST_TMPDIR"
+  [ "$status" -eq 0 ]
+  [[ "$(flat "$output")" == *'past decisions, workflow habits, earlier work on the same feature or bug, or the known behavior of a tool or environment'* ]]
+}
+
 @test "write rules are a closed list and exclude the process behind an outcome" {
   run run_hook "$BATS_TEST_TMPDIR"
   [ "$status" -eq 0 ]
-  [[ "$output" == *'earlier work'* ]]
-  [[ "$output" == *'on the same feature or bug'* ]]
-  [[ "$output" == *'only for these:'* ]]
-  [[ "$output" == *'the outcome of a feature or bug fix once merged'* ]]
-  [[ "$output" == *'**Do not write**: the process behind an outcome'* ]]
-  [[ "$output" != *'record its conclusion and open questions'* ]]
+  [[ "$(flat "$output")" == *'only for these:'* ]]
+  [[ "$(flat "$output")" == *'the outcome of a feature or bug fix once merged'* ]]
+  [[ "$(flat "$output")" == *'holds across projects and would change how you work next time'* ]]
+  [[ "$(flat "$output")" == *'**Do not write**: the process behind an outcome'* ]]
+  [[ "$(flat "$output")" != *'record its conclusion and open questions'* ]]
 }

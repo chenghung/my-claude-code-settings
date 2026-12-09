@@ -10,11 +10,10 @@
 # stdin: the hook's JSON input; only `cwd` is read (falls back to $PWD).
 # Project group: basename of the main worktree of the outermost repo that
 # contains the session's repo, so every worktree of a repo shares one group and
-# a repo nested inside another's working tree (e.g. voice-fusion/backend, which
-# voice-fusion ignores) shares the outer repo's group; submodules are not
-# merged. Each byte outside A-Za-z0-9_- is replaced by '-' (graphiti-core
-# accepts only ^[a-zA-Z0-9_-]+$). Outside a git repo only the shared `personal`
-# group is offered.
+# a repo nested inside another's working tree (e.g. voice-fusion/backend)
+# shares the outer repo's group; submodules are not merged. Each byte outside
+# A-Za-z0-9_- is replaced by '-' (graphiti-core accepts only ^[a-zA-Z0-9_-]+$).
+# Outside a git repo only the shared `personal` group is offered.
 # Always exits 0: a memory hint must never block a session.
 set -uo pipefail
 
