@@ -165,6 +165,23 @@
     "description": "User-invoked scan for deepening opportunities, presented as an HTML report, then a grilling session on the one picked"
   },
 
+  // modern-web-guidance searches curated modern web platform best practices
+  // (HTML, CSS, client-side JS) before web UI work. Its upstream installer,
+  // `npx modern-web-guidance@latest install`, just runs `skills add
+  // GoogleChrome/modern-web-guidance --skill modern-web-guidance`, so this
+  // entry installs the same files; it only skips the installer's printed
+  // telemetry notice. The repository also ships chrome-extensions, which is
+  // not wanted here. The skill itself runs `npx -y
+  // modern-web-guidance@latest` at run time, which needs Node.js 22 or later
+  // and by default sends anonymous telemetry to Google (agent-generated
+  // search queries, guide IDs, agent name); DISABLE_TELEMETRY=1 or
+  // "telemetry": false in ~/.mwgrc turns it off.
+  {
+    "name": "modern-web-guidance",
+    "repo": "GoogleChrome/modern-web-guidance",
+    "description": "Searches curated modern web platform best practices before HTML, CSS or client-side JS work"
+  },
+
   // Dependencies of entries above, not wanted for their own sake (except
   // writing-for-agents, see below). grill-me's
   // whole body is "Run a /grilling session"; grill-with-docs adds "using the
