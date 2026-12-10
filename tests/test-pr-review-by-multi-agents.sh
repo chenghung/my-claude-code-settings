@@ -735,8 +735,8 @@ if [ "$rc" -eq 0 ] && [ "$out" = "env-dir-model" ]; then pass resolve-model-clau
 # $HOME's config must never affect this value ---
 
 out="$(resolve_model agy)"
-if [ "$out" = "gemini-4-hydrogen-high" ]; then
-  pass "resolve_model agy 回傳 gemini-4-hydrogen-high"
+if [ "$out" = "gemini-4-neon-xhigh" ]; then
+  pass "resolve_model agy 回傳 gemini-4-neon-xhigh"
 else
   bad "resolve_model agy 回傳 $out"
 fi
@@ -2500,7 +2500,7 @@ for idx in "${!lri_agy_argv[@]}"; do
   fi
 done
 lri_agy_disclosed_model="$(resolve_model agy)"
-if [ "${#model_values[@]}" -eq 1 ] && [ "${model_values[0]}" = "$lri_agy_disclosed_model" ] && [ "${model_values[0]}" = "gemini-4-hydrogen-high" ]; then pass launch-reviewer-interactive-agy-model-matches-resolve-model; else bad "launch-reviewer-interactive-agy-model-matches-resolve-model: argv=${model_values[*]:-<none>} disclosed=$lri_agy_disclosed_model"; fi
+if [ "${#model_values[@]}" -eq 1 ] && [ "${model_values[0]}" = "$lri_agy_disclosed_model" ] && [ "${model_values[0]}" = "gemini-4-neon-xhigh" ]; then pass launch-reviewer-interactive-agy-model-matches-resolve-model; else bad "launch-reviewer-interactive-agy-model-matches-resolve-model: argv=${model_values[*]:-<none>} disclosed=$lri_agy_disclosed_model"; fi
 # Task's own positive assertion: --dangerously-skip-permissions really is
 # on this branch's own argv (see launch_reviewer_interactive's own agy
 # case for why). launch_synthesis's own agy branch is asserted NOT to
