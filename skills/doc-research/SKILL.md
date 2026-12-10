@@ -33,7 +33,7 @@ description: >
 1. **執行搜尋**：委派一個或多個一手研究 subagent 並行執行，每個 subagent 收到一個明確的子面向 prompt。
 1. **整合判定**：依據 subagent 數量與材料量判定是否啟動二手整合 subagent。判定原則詳見「整合判定」章節。
 1. **結果交付**：Main agent 從最終的暫存檔讀取整合結果，組織回應後交付使用者。
-1. **暫存檔清理**：任務完成後 main agent 主動清除所有 `.tmp` 暫存檔，依 `tmp-file-usage` rule 規定。
+1. **暫存檔清理**：任務完成後 main agent 主動清除本次研究產生的 `.tmp` 暫存檔，依 `tmp-file-usage` rule 規定。
 
 ## 拆解原則
 
