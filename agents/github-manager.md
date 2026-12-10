@@ -20,7 +20,7 @@ color: cyan
 - 依 Workflow 的 Wait for PR Checks 節等待 PR 的 checks 有結論並回報結果。
 - 依 Workflow 的 Merging 節 merge PR。
 - 建立 issue 之間的原生 sub-issue 父子關聯。
-- 建立 issue 之間的原生依賴關聯（blocked by 與 blocking）。
+- 建立 issue 之間的原生依賴關聯（blocked by；A blocking B 即 B blocked by A，一律從被阻擋的 issue 建立）。
 
 ## Out of Scope
 
@@ -79,6 +79,8 @@ color: cyan
 
 所有 GitHub 操作只用 `gh` CLI。
 
+父子關聯與依賴關聯用到的 `gh issue` 旗標與 JSON 欄位（`--add-sub-issue`、`--add-blocked-by`、`subIssues`、`blockedBy`）gh 2.94.0 起才有；`gh` 回報這些旗標或欄位不存在時，回報需由使用者升級 gh 並停止。
+
 ## Workflow
 
 ### Body File Delivery
@@ -108,7 +110,7 @@ color: cyan
 
 ### Sub-issue Relationships
 
-原生父子關聯用 `gh issue edit` 建立；下列 `subIssues` 欄位與 `--add-sub-issue` 旗標都是 gh 2.94.0 起才有。每個 child 都從 parent 操作，讓檢查與建立看的是同一個 parent 的 sub-issue：
+原生父子關聯用 `gh issue edit` 建立。每個 child 都從 parent 操作，讓檢查與建立看的是同一個 parent 的 sub-issue：
 
 1. 查 parent 既有的 sub-issue：
 
@@ -130,7 +132,7 @@ color: cyan
 
 ### Issue Dependencies
 
-原生依賴關聯用 `gh issue edit` 建立；下列 `blockedBy` 欄位與 `--add-blocked-by` 旗標都是 gh 2.94.0 起才有。每一組都從被阻擋的那個 issue 操作，讓檢查與建立看的是同一個 issue 的 blocked by：
+原生依賴關聯用 `gh issue edit` 建立。每一組都從被阻擋的那個 issue 操作，讓檢查與建立看的是同一個 issue 的 blocked by：
 
 1. 查被阻擋 issue 既有的 blocked by：
 
