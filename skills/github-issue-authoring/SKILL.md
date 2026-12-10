@@ -11,7 +11,7 @@ description: >
 ## 來源
 
 - 有 spec 時，來源為 spec 檔。
-- 沒有 spec 時，來源為使用者在對話中提供的內容，寫成精簡 issue，只寫來源有依據的段落。
+- 沒有 spec 時，來源為使用者在對話中提供的內容，加上本次對話中實際查證得來、有出處（網址或指令輸出）的事實，寫成精簡 issue，只寫來源有依據的段落。
 - 整組發佈時另需拆分資訊：parent 與各 sub-issue 的內容範圍與依賴關係。
 - 整組發佈缺拆分資訊時，停下回報，不自行拆分。
 - 有 spec 而 spec 沒有 user story 時，停下回報，不自行編寫。
@@ -85,7 +85,7 @@ Then <可驗證的結果>
 1. 每個 issue 的草稿各寫入一個暫存檔，草稿檔只放 description，不含標題；標題另交 `github-manager`。
 1. 整組時，草稿中的交叉引用先以 `{{ref:<issue 標題>}}` 佔位。
 1. 整組時，另把拆分資訊寫入暫存檔，標明每個 issue 的標題、每個草稿檔對應 parent 或哪一個 sub-issue、每個 sub-issue 負責的 AC 名稱，以及每個 sub-issue 依賴的 issue 標題（用本檔標明的標題）。
-1. 沒有 spec 時，把對話中的來源內容寫成來源暫存檔，只用來作為 spec 交給 `issue-content-reviewer`。
+1. 沒有 spec 時，把對話中的來源內容寫成來源暫存檔，只用來作為 spec 交給 `issue-content-reviewer`。逐項對照草稿：草稿中每一項查證得來的事實都已連同出處收錄在來源檔裡，草稿中的每一個網址也都在來源檔裡，這一步才算完成，因為 `issue-content-reviewer` 只以來源檔判斷是否捏造。
 1. 交 `issue-content-reviewer` 審一輪，傳入全部草稿檔與 spec 檔的絕對路徑；整組時一併傳入拆分資訊檔的絕對路徑。
 1. 同一任務要寫多個互不相關、非整組的 issue 時，每個 issue 各自送審一次，不一起送。
 1. `issue-content-reviewer` 回報失敗（缺輸入、檔案讀不到或為空、草稿無法對應）時，停下回報，不發佈，不視為已審查。
@@ -117,8 +117,8 @@ Then <可驗證的結果>
 
 1. 先請 `github-manager` 取回現有 description，以及該 issue 的 parent 與 sub-issue 關聯。
 1. 該 issue 有 parent 或 sub-issue 時視為整組成員，另取回 parent 與全部 sub-issue 的編號與 description；沒有時視為單一 issue。
-1. 來源為最新的 spec；使用者的修改要求沒有對應 spec 時，把既有 description 與修改要求寫成一份來源暫存檔，只用來作為 spec 交給 `issue-content-reviewer`，避免既有內容被判為捏造。
-1. 此來源暫存檔比照來源是對話的規則處理：沒有 user story 時，Spec 段直接描述問題與預期行為。
+1. 來源為最新的 spec；使用者的修改要求沒有對應 spec 時，把既有 description、修改要求，以及本次對話中實際查證得來、有出處的事實寫成一份來源暫存檔，只用來作為 spec 交給 `issue-content-reviewer`，避免既有內容被判為捏造。
+1. 此來源暫存檔比照來源是對話的規則處理：完成條件同「流程」中寫來源暫存檔那一步；沒有 user story 時，Spec 段直接描述問題與預期行為。
 1. 依本 skill 的段落骨架整份重寫，只補齊來源有依據的段落。
 1. 整組成員另寫拆分資訊檔，內容為 parent 與全部 sub-issue 的既有編號、標題、範圍與依賴，並標明每個草稿檔對應哪一個 issue 與每個 sub-issue 負責的 AC 名稱；與草稿一併傳給 `issue-content-reviewer`。
 1. 整組成員的交叉引用直接寫拆分資訊檔中的既有編號，不用佔位，不走兩階段發佈。
