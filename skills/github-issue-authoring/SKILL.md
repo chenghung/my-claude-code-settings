@@ -85,7 +85,7 @@ Then <可驗證的結果>
 1. 每個 issue 的草稿各寫入一個暫存檔，草稿檔只放 description，不含標題；標題另交 `github-manager`。
 1. 整組時，草稿中的交叉引用先以 `{{ref:<issue 標題>}}` 佔位。
 1. 整組時，另把拆分資訊寫入暫存檔，標明每個 issue 的標題、每個草稿檔對應 parent 或哪一個 sub-issue，以及每個 sub-issue 負責的 AC 名稱。
-1. 沒有 spec 時，把對話中的來源內容寫成來源暫存檔，只用來作為 spec 交給 `issue-content-reviewer`。逐項對照草稿，草稿寫出的每一項查證得來的事實（細節、出處網址、追查結果）都已連同出處收錄在來源檔裡，這一步才算完成，因為 `issue-content-reviewer` 只以來源檔判斷是否捏造。
+1. 沒有 spec 時，把對話中的來源內容寫成來源暫存檔，只用來作為 spec 交給 `issue-content-reviewer`。逐項對照草稿：草稿中每一項查證得來的事實都已連同出處收錄在來源檔裡，草稿中的每一個網址也都在來源檔裡，這一步才算完成，因為 `issue-content-reviewer` 只以來源檔判斷是否捏造。
 1. 交 `issue-content-reviewer` 審一輪，傳入全部草稿檔與 spec 檔的絕對路徑；整組時一併傳入拆分資訊檔的絕對路徑。
 1. 同一任務要寫多個互不相關、非整組的 issue 時，每個 issue 各自送審一次，不一起送。
 1. `issue-content-reviewer` 回報失敗（缺輸入、檔案讀不到或為空、草稿無法對應）時，停下回報，不發佈，不視為已審查。
