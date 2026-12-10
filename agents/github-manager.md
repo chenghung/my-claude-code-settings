@@ -51,10 +51,6 @@ color: cyan
 - merge 策略。
 - 等待 PR checks 時的等待上限；未提供時為 30 分鐘。
 
-不需要提供：
-
-- sub-issue 的內部 REST `id`，本 agent 自行查詢。
-
 缺少必填輸入時，回報缺少哪一項並停止，不臆測。
 
 ## Boundary and Failure Behavior
@@ -112,26 +108,19 @@ color: cyan
 
 ### Sub-issue Relationships
 
-原生 sub-issue 父子關聯沒有 `gh issue` 子指令，照下列指令呼叫 REST API，不改寫端點或參數名稱。
+原生父子關聯用 `gh issue edit` 建立；下列 `subIssues` 欄位與 `--add-sub-issue` 旗標都是 gh 2.94.0 起才有。每個 child 都從 parent 操作，讓檢查與建立看的是同一個 parent 的 sub-issue：
 
-- 建立關聯：
+1. 查 parent 既有的 sub-issue：
 
-  ```bash
-  gh api --method POST /repos/{owner}/{repo}/issues/{parent_issue_number}/sub_issues -F sub_issue_id={child_id}
-  ```
+   ```bash
+   gh issue view {parent_number} --json subIssues --jq '.subIssues.nodes[].number'
+   ```
 
-- `sub_issue_id` 須用 child issue 的內部 REST `id`，不用 issue 編號；先用下列指令取得：
+1. child 不在清單中時才建立，已在清單中就跳過：
 
-  ```bash
-  gh api /repos/{owner}/{repo}/issues/{child_number} --jq .id
-  ```
-
-- `sub_issue_id` 須以整數傳遞，用 `-F`，不用 `-f`。
-- 建立關聯前先查既有關聯，child 已在清單中就跳過：
-
-  ```bash
-  gh api /repos/{owner}/{repo}/issues/{parent_issue_number}/sub_issues
-  ```
+   ```bash
+   gh issue edit {parent_number} --add-sub-issue {child_number}
+   ```
 
 - 整組 issue 分兩次委派、兩階段建立：
   1. 階段一：以 main agent 提供的 description 建立 parent 與所有 sub-issue，其中的交叉引用可以是尚無編號的佔位寫法；依 Output 回傳對照表後停止，不自行填入交叉引用。
@@ -141,17 +130,19 @@ color: cyan
 
 ### Issue Dependencies
 
-原生依賴關聯用 `gh issue edit` 建立，這組旗標 gh 2.94.0 起才有。一律從被阻擋的那個 issue 加上 blocked by，讓建立前的檢查與建立看的是同一個 issue：
+原生依賴關聯用 `gh issue edit` 建立；下列 `blockedBy` 欄位與 `--add-blocked-by` 旗標都是 gh 2.94.0 起才有。每一組都從被阻擋的那個 issue 操作，讓檢查與建立看的是同一個 issue 的 blocked by：
 
-```bash
-gh issue edit {blocked_number} --add-blocked-by {blocker_number}
-```
+1. 查被阻擋 issue 既有的 blocked by：
 
-建立前先查被阻擋 issue 既有的 blocked by，blocker 已在清單中就跳過：
+   ```bash
+   gh issue view {blocked_number} --json blockedBy --jq '.blockedBy.nodes[].number'
+   ```
 
-```bash
-gh issue view {blocked_number} --json blockedBy --jq '.blockedBy.nodes[].number'
-```
+1. blocker 不在清單中時才建立，已在清單中就跳過：
+
+   ```bash
+   gh issue edit {blocked_number} --add-blocked-by {blocker_number}
+   ```
 
 ### Review Threads
 
