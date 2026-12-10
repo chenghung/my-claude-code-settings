@@ -115,8 +115,8 @@ Then <可驗證的結果>
 
 1. 先請 `github-manager` 取回現有 description，以及該 issue 的 parent 與 sub-issue 關聯。
 1. 該 issue 有 parent 或 sub-issue 時視為整組成員，另取回 parent 與全部 sub-issue 的編號與 description；沒有時視為單一 issue。
-1. 來源為最新的 spec；使用者的修改要求沒有對應 spec 時，把既有 description 與修改要求寫成一份來源暫存檔，只用來作為 spec 交給 `issue-content-reviewer`，避免既有內容被判為捏造。
-1. 此來源暫存檔比照來源是對話的規則處理：沒有 user story 時，Spec 段直接描述問題與預期行為。
+1. 來源為最新的 spec；使用者的修改要求沒有對應 spec 時，把既有 description、修改要求，以及本次對話中實際查證得來、有出處的事實寫成一份來源暫存檔，只用來作為 spec 交給 `issue-content-reviewer`，避免既有內容被判為捏造。
+1. 此來源暫存檔比照來源是對話的規則處理：完成條件同「流程」中寫來源暫存檔那一步；沒有 user story 時，Spec 段直接描述問題與預期行為。
 1. 依本 skill 的段落骨架整份重寫，只補齊來源有依據的段落。
 1. 整組成員另寫拆分資訊檔，內容為 parent 與全部 sub-issue 的既有編號、標題、範圍與依賴，並標明每個草稿檔對應哪一個 issue 與每個 sub-issue 負責的 AC 名稱；與草稿一併傳給 `issue-content-reviewer`。
 1. 整組成員的交叉引用直接寫拆分資訊檔中的既有編號，不用佔位，不走兩階段發佈。
