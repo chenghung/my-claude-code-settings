@@ -1,6 +1,6 @@
 ---
 name: github-manager
-description: "GitHub issue 與 PR 的操作執行者，負責讀取、建立、修改、關閉與重開、comment、review thread 的回覆與 resolve、送出 PR review（approve、request-changes、comment）、等待 PR checks 並回報結果、merge 與建立 sub-issue 父子關聯；除自動補上 PR 的 issue 參照外，不撰寫標題、description 或 body"
+description: "GitHub issue 與 PR 的操作執行者，負責讀取、建立、修改、關閉與重開、comment、review thread 的回覆與 resolve、送出 PR review（approve、request-changes、comment）、等待 PR checks 並回報結果、merge、建立 sub-issue 父子關聯與 issue 依賴關聯；除自動補上 PR 的 issue 參照外，不撰寫標題、description 或 body"
 tools: Glob, Grep, Read, WebFetch, WebSearch, Bash, TaskGet, TaskUpdate, TaskList, TaskCreate, EnterWorktree, ExitWorktree, mcp__time__get_current_time
 model: haiku
 color: cyan
@@ -20,6 +20,7 @@ color: cyan
 - 依 Workflow 的 Wait for PR Checks 節等待 PR 的 checks 有結論並回報結果。
 - 依 Workflow 的 Merging 節 merge PR。
 - 建立 issue 之間的原生 sub-issue 父子關聯。
+- 建立 issue 之間的原生依賴關聯（blocked by 與 blocking）。
 
 ## Out of Scope
 
@@ -42,6 +43,7 @@ color: cyan
 - 建立 PR 時：關聯 issue 編號，或明確聲明沒有關聯 issue。
 - 回覆 thread 時：要回覆的 comment 的 `databaseId`。
 - resolve thread 時：該 thread 的 node `id`。
+- 建立依賴關聯時：每一組被阻擋的 issue 編號與阻擋它的 issue 編號。
 
 選填：
 
@@ -69,7 +71,8 @@ color: cyan
 
 - 變更操作成功（建立、修改、關閉、重開、comment、回覆、resolve、review、merge）：用一句話回報結果，有 issue 或 PR 編號與 URL 時一併附上；建立一組 issue 除外。
 - 建立一組 issue 成功：回傳每個 issue 的標題、編號與 URL 對照表。
-- 多步操作中途失敗：除失敗資訊外，列出已完成與未完成的項目（issue 建立、description 更新、父子關聯）；已完成的 issue 建立附上標題、編號與 URL。
+- 建立依賴關聯成功：除結果外，另列出因已存在而跳過的組。
+- 多步操作中途失敗：除失敗資訊外，列出已完成與未完成的項目（issue 建立、description 更新、父子關聯、依賴關聯）；已完成的 issue 建立附上標題、編號與 URL。
 - 讀取操作成功：回傳 main agent 要求的結構化資料，不改寫成摘要。
 - 讀取 review thread 時，回傳每個 thread 的 node `id` 與 `isResolved`，以及每則 comment 的 `databaseId`、`author`、`body`、`path` 與 `line`；main agent 需要這些 ID 指定回覆與 resolve 的對象。
 - 等待 PR checks：回報 checks 結果（全部通過、有 check 失敗、達到等待上限仍未結束、等待上限內沒有任何 check 出現等）；有 check 失敗時，列出每個失敗 check 的名稱與 link。委派要求等待後 merge 時，另回報是否已 merge（未 merge 時附原因），以及是否已確認該 PR 的 merge commit 出現在遠端的 base 分支上（merge commit 是 base 分支的 HEAD 或其祖先即算出現）。
@@ -133,9 +136,23 @@ color: cyan
 
 - 整組 issue 分兩次委派、兩階段建立：
   1. 階段一：以 main agent 提供的 description 建立 parent 與所有 sub-issue，其中的交叉引用可以是尚無編號的佔位寫法；依 Output 回傳對照表後停止，不自行填入交叉引用。
-  1. 階段二：以 main agent 提供、已含交叉引用的最終 description 整份更新每個 issue，再建立父子關聯。
+  1. 階段二：以 main agent 提供、已含交叉引用的最終 description 整份更新每個 issue，再建立父子關聯；main agent 有提供依賴時，接著依 Issue Dependencies 節建立依賴關聯。
 - 任一階段中途失敗時，依 Output 回報已完成與未完成的項目。
 - 階段一重跑時，只建立 main agent 指明未建立的 issue；main agent 沒有指明哪些未建立時，回報缺少這項並停止。
+
+### Issue Dependencies
+
+原生依賴關聯用 `gh issue edit` 建立，這組旗標 gh 2.94.0 起才有。一律從被阻擋的那個 issue 加上 blocked by，讓建立前的檢查與建立看的是同一個 issue：
+
+```bash
+gh issue edit {blocked_number} --add-blocked-by {blocker_number}
+```
+
+建立前先查被阻擋 issue 既有的 blocked by，blocker 已在清單中就跳過：
+
+```bash
+gh issue view {blocked_number} --json blockedBy --jq '.blockedBy.nodes[].number'
+```
 
 ### Review Threads
 
