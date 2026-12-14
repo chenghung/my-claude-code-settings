@@ -182,6 +182,20 @@
     "description": "Searches curated modern web platform best practices before HTML, CSS or client-side JS work"
   },
 
+  // security-audit is Cloudflare's own security audit skill; the repository
+  // ships it as its only skill (bench/ holds benchmark variants the skills CLI
+  // does not list). sickn33/agentic-awesome-skills republishes a copy as
+  // cloudflare-security-audit; this entry takes the original. Its scripts need
+  // Node.js 18 or later and git, and a full audit starts sub-agents. On Claude
+  // Code the skills CLI installs it as a symlink into ~/.agents/skills, so
+  // plan-units.cjs prints a warning that the skill directory is reached through
+  // a symlink and names the real directory to use as SKILL_DIR.
+  {
+    "name": "security-audit",
+    "repo": "cloudflare/security-audit-skill",
+    "description": "Security guidance, change review and multi-phase codebase audits with independently verified findings"
+  },
+
   // Dependencies of entries above, not wanted for their own sake (except
   // writing-for-agents, see below). grill-me's
   // whole body is "Run a /grilling session"; grill-with-docs adds "using the
