@@ -81,23 +81,23 @@ worker 只有一個回報動作（`report.sh`），六個 token 固定不開放�
 
 ### done 的核對與關閉
 
-對照該 worker 的完成判準（若先前經 `set-worker-field.sh --field completion_criteria` 寫入過，可直接讀
-`workers/<name>.json` 確認內容），確認外部可查證的證據確實存在才關閉：通常是對應的 ticket 已關閉；產物
-本身存在只代表到了交付點，不算。依判準的組成走一條路徑：
+對照該 worker 的完成判準（寫入過的讀 `workers/<name>.json` 的 `.completion_criteria`），依判準組成走一條
+路徑；產物本身存在只代表到了交付點，不算證據。
 
-- **判準只由「一個 GitHub issue 已關閉」與「一個 PR 已合併」組成**（兩項或其一）：
-  1. 從摘要取出它們的完整 URL，逐一對上判準指名的對象：issue 要與判準或權威來源指名的 issue 是同一個
-     （owner、repo、編號都相同）；判準沒有指名特定 PR 時（例如「被指派的 PR」），PR 要是這個 worker 先前
-     回報中出現過的那一個（例如 `delivered` 的 `.locator`）。摘要缺 URL 或對不上，用 `instruct.sh` 請它附上
-     正確的完整 URL 重新回報 `done`，不呼叫腳本；無從比對時改走下方「其餘判準」。
-  2. 呼叫 `shutdown-worker.sh --to <worker> --reason done --verify-issue <issue URL> --verify-pr <PR URL>`
-     （判準只涉及其中一項就只帶那一項），由腳本查證並產生證據。非 `0` 的結束碼依訊息分辨處置：
-     - `4`，訊息指出 issue／PR 的實際狀態：當成需要進一步核對的 `fyi` 處理，不關閉。`4` 的其他成因（`delivered`
-       關卡、未回覆的 `need-you`、`.grants` 指向它）照 `references/script-reference.md` 該腳本那列處理。
-     - `2`：URL 格式不符時，請 worker 附上正確 URL 重新回報；旗標用錯時，修正呼叫。
-     - `1`，gh 查詢本身失敗：把訊息裡的 gh 錯誤原文交給人類，worker 留著不關，也不改帶 `--evidence` 繞過查證。
-- **其餘判準**（含 issue／PR 以外條件的，例如另要求 CI 通過；或牽涉兩個以上 issue 或 PR）：派調查者核對整條
-  判準，屬實才帶 `--evidence <外部可查證的事實>` 關閉；不屬實就當成需要進一步核對的 `fyi` 處理，不關閉。
+- **issue／PR 判準**：判準只由「一個 GitHub issue 已關閉」與「一個 PR 已合併（可限定合併進哪個分支）」組成，
+  兩項或其一：
+  1. 從摘要取出完整 URL，逐一對上判準的對象：判準或權威來源有指名的，要是同一個（locator 只給編號時比對
+     編號）；沒指名的（例如「被指派的 PR」），要是這個 worker 先前回報中出現過的那一個（例如 `delivered`
+     的 `.locator`）。缺 URL 或對不上，用 `instruct.sh` 請它附上正確的完整 URL 重新回報 `done`；無從比對
+     就改走「其餘判準」。
+  2. 呼叫 `shutdown-worker.sh --to <worker> --reason done`，帶判準涉及的 `--verify-issue <issue URL>`、
+     `--verify-pr <PR URL>`；判準限定合併分支（例如「合併進主線」）時加 `--verify-pr-base <分支>`。依結束碼處置：
+     - `4`，訊息是 issue／PR 的實際狀態：當成需要進一步核對的 `fyi`，不關閉；其他 `4` 照
+       `references/script-reference.md` 該列處理。
+     - `2`，URL 格式不符：請 worker 附上正確 URL 重新回報。
+     - `1`：把錯誤訊息原文交給人類，worker 留著不關，也不改帶 `--evidence` 繞過查證。
+- **其餘判準**（含其他條件，例如 CI 通過；牽涉多個 issue／PR；或上一條無從比對）：派調查者核對整條判準，
+  屬實才帶 `--evidence <外部可查證的事實>` 關閉，否則當成需要進一步核對的 `fyi`，不關閉。
 
 關閉前 `.stage` 不能是 `delivered`，否則以結束碼 `4` 拒絕。成功發出（結束碼 `0` 或 `7`）的非 halt 下行都會
 把 `delivered` 撥回 `running`，撞得到的只有兩條路徑：交付之後再也沒收過任何下行，或收到的最後一則是叫停——

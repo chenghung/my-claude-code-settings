@@ -4235,6 +4235,53 @@ else
   bad "核對閘門：只給 PR 的成功路徑不符預期（rc=$rc evidence=$(jq -r '.evidence' "$REG/handoff/w3n-vpr.json" 2>/dev/null) out=$vout）"
 fi
 
+# ---- --verify-pr-base：base 相符時成功，證據含 base= ----
+mk_vworker w3n-vbaseok D1
+set_gh pr 0 "$PR_MERGED_JSON" ''
+: > "$HERDR_FULL_ARGS"
+rc=0; vout="$(bash "$SCRIPTS/shutdown-worker.sh" --to w3n-vbaseok --reason "done" --verify-pr "$V_PR" --verify-pr-base main 2>/dev/null)" || rc=$?
+if [ "$rc" -eq 0 ] && [ "$(jq -r '.evidence' "$REG/handoff/w3n-vbaseok.json" 2>/dev/null)" = "$EV_PR" ] \
+   && grep -qxF "verified $EV_PR" <<< "$vout" && grep -q 'tab close w3N:tVD1' "$HERDR_FULL_ARGS"; then
+  pass "核對閘門：--verify-pr-base 與 PR 的 base 相符時成功，證據含 base=main"
+else
+  bad "核對閘門：base 相符的成功路徑不符預期（rc=$rc evidence=$(jq -r '.evidence' "$REG/handoff/w3n-vbaseok.json" 2>/dev/null) out=$vout）"
+fi
+
+# ---- gh 結束碼 0、stderr 有警告文字、stdout 是合法 JSON：應成功，警告
+#      不得混進 JSON 或證據字串（保護 `2>"$errfile"` 的分流）----
+mk_vworker w3n-vwarn D2
+set_gh issue 0 '{"state":"CLOSED"}' 'warning: a new release of gh is available'
+: > "$HERDR_FULL_ARGS"
+rc=0; vout="$(bash "$SCRIPTS/shutdown-worker.sh" --to w3n-vwarn --reason "done" --verify-issue "$V_ISSUE" 2>/dev/null)" || rc=$?
+if [ "$rc" -eq 0 ] && [ "$(jq -r '.evidence' "$REG/handoff/w3n-vwarn.json" 2>/dev/null)" = "$EV_ISSUE" ] \
+   && grep -qxF "verified $EV_ISSUE" <<< "$vout"; then
+  pass "核對閘門：gh 結束碼 0 而 stderr 有警告時仍成功，警告沒有混進證據字串"
+else
+  bad "核對閘門：gh 的 stderr 警告讓成功路徑壞掉（rc=$rc evidence=$(jq -r '.evidence' "$REG/handoff/w3n-vwarn.json" 2>/dev/null) out=$vout）"
+fi
+
+# ---- 核對通過後仍被 delivered 守衛擋下：以 4 結束，沒有 verified 行，
+#      registry 不動 ----
+mk_vworker w3n-vdeliv D3
+jq '.stage = "delivered"' "$REG/workers/w3n-vdeliv.json" > "$T/t" && mv "$T/t" "$REG/workers/w3n-vdeliv.json"
+set_gh issue 0 '{"state":"CLOSED"}' ''
+: > "$HERDR_FULL_ARGS"
+rc=0; vout="$(bash "$SCRIPTS/shutdown-worker.sh" --to w3n-vdeliv --reason "done" --verify-issue "$V_ISSUE" 2>/dev/null)" || rc=$?
+if [ "$rc" -eq 4 ]; then
+  pass "核對閘門：核對通過但 stage 是 delivered 時以 4 結束"
+else
+  bad "核對閘門：delivered 的 worker 得到 rc=$rc"
+fi
+case "$vout" in
+  *verified*) bad "核對閘門：被 delivered 守衛擋下卻印出 verified：$vout" ;;
+  *) pass "核對閘門：被 delivered 守衛擋下時 stdout 沒有 verified 行" ;;
+esac
+if [ -e "$REG/workers/w3n-vdeliv.json" ] && [ ! -e "$REG/handoff/w3n-vdeliv.json" ] && ! grep -q 'tab close' "$HERDR_FULL_ARGS"; then
+  pass "核對閘門：被 delivered 守衛擋下時記錄仍在 workers/、沒有歸檔、沒有關 tab"
+else
+  bad "核對閘門：delivered 守衛擋下時動到了 registry 或關了 tab"
+fi
+
 # vgate_refuses <名稱> <序號字母> <預期 rc> <預期 stderr 片段> <描述> -- <本腳本參數...>
 # 共用的「被拒絕」斷言：rc 符合、stderr 含指定片段、沒有 tab close、
 # workers/ 記錄還在、沒有歸檔。
@@ -4287,13 +4334,36 @@ set_gh issue 1 '' 'GraphQL: Could not resolve to an issue or pull request with t
 vgate_refuses w3n-vghfail H 1 'Could not resolve to an issue or pull request with the number of 999999' "gh 查詢失敗（結束碼非 0）" -- --reason "done" --verify-issue "$V_ISSUE"
 
 set_gh issue 0 'not json at all' ''
-vgate_refuses w3n-vbadjson I 1 '不是可解析的 JSON' "gh 輸出不是 JSON" -- --reason "done" --verify-issue "$V_ISSUE"
+vgate_refuses w3n-vbadjson I 1 '無法解析或結構不符' "gh 輸出不是 JSON" -- --reason "done" --verify-issue "$V_ISSUE"
 
 set_gh issue 0 '{}' ''
 vgate_refuses w3n-vnostate J 1 '缺少欄位' "gh 輸出缺 state 欄位" -- --reason "done" --verify-issue "$V_ISSUE"
 
 set_gh pr 0 '{"baseRefName":"main","mergeCommit":null,"mergedAt":"2026-12-14T04:26:25Z","state":"MERGED"}' ''
 vgate_refuses w3n-vnosha K 1 '缺少欄位' "PR 已 MERGED 但缺 mergeCommit" -- --reason "done" --verify-pr "$V_PR"
+
+set_gh issue 0 '[]' ''
+vgate_refuses w3n-varr a1 1 '無法解析或結構不符' "gh 輸出是 JSON 但不是物件（[]）" -- --reason "done" --verify-issue "$V_ISSUE"
+
+set_gh pr 1 '' 'GraphQL: Could not resolve to a PullRequest with the number of 999999. (repository.pullRequest)'
+vgate_refuses w3n-vprghfail a2 1 'Could not resolve to a PullRequest with the number of 999999' "PR 側 gh 查詢失敗（結束碼非 0）" -- --reason "done" --verify-pr "$V_PR"
+
+set_gh pr 0 'not json at all' ''
+vgate_refuses w3n-vprbadjson a3 1 '無法解析或結構不符' "PR 側 gh 輸出不是 JSON" -- --reason "done" --verify-pr "$V_PR"
+
+set_gh pr 0 '{}' ''
+vgate_refuses w3n-vprnostate a4 1 '缺少欄位' "PR 側 gh 輸出缺 state 欄位" -- --reason "done" --verify-pr "$V_PR"
+
+set_gh pr 0 '{"baseRefName":"main","mergeCommit":"0123abcd","mergedAt":"2026-12-14T04:26:25Z","state":"MERGED"}' ''
+vgate_refuses w3n-vprbadshape a5 1 '無法解析或結構不符' "PR 已 MERGED 但 mergeCommit 是字串而非物件" -- --reason "done" --verify-pr "$V_PR"
+
+set_gh issue 0 '{"state":"CLOSED"}' ''
+set_gh pr 0 '{"baseRefName":"main","mergeCommit":null,"mergedAt":null,"state":"OPEN"}' ''
+vgate_refuses w3n-vmixed2 a6 4 'OPEN' "issue 已 CLOSED 但 PR 還是 OPEN" -- --reason "done" --verify-issue "$V_ISSUE" --verify-pr "$V_PR"
+
+# ---- --verify-pr-base：base 不符以 4 結束，訊息印實際 base 與需要的 base ----
+set_gh pr 0 "$PR_MERGED_JSON" ''
+vgate_refuses w3n-vbasebad b1 4 'base 是 main（需要 develop）' "PR 已合併但 base 不是指定分支" -- --reason "done" --verify-pr "$V_PR" --verify-pr-base develop
 
 # ---- 呼叫端用錯：以 2 結束，且 gh 完全沒被呼叫 ----
 set_gh issue 0 '{"state":"CLOSED"}' ''
@@ -4312,6 +4382,14 @@ vgate_refuses w3n-vbad9 T 2 '只能搭配 --reason done' "superseded 搭配 --ve
 vgate_refuses w3n-vdup1 W 2 '只能給一次' "--verify-issue 重複給" -- --reason "done" --verify-issue "$V_ISSUE" --verify-issue "$V_ISSUE"
 vgate_refuses w3n-vdup2 X 2 '只能給一次' "--verify-pr 重複給" -- --reason "done" --verify-pr "$V_PR" --verify-pr "$V_PR"
 vgate_refuses w3n-vbadA U 2 '--verify-issue／--verify-pr' "done 的 --evidence 與 --verify-* 兩者皆缺" -- --reason "done"
+vgate_refuses w3n-vbase1 b2 2 '只能搭配 --verify-pr' "--verify-pr-base 沒有 --verify-pr" -- --reason "done" --verify-issue "$V_ISSUE" --verify-pr-base main
+vgate_refuses w3n-vbase2 b3 2 '只能給一次' "--verify-pr-base 重複給" -- --reason "done" --verify-pr "$V_PR" --verify-pr-base main --verify-pr-base main
+vgate_refuses w3n-vbase3 b4 2 '值不得為空' "--verify-pr-base 給空值" -- --reason "done" --verify-pr "$V_PR" --verify-pr-base ""
+vgate_refuses w3n-vbase4 b5 2 '只能搭配 --reason done' "abandon 搭配 --verify-pr-base" -- --reason abandon --handoff-file "$vhandoff" --verify-pr "$V_PR" --verify-pr-base main
+vgate_refuses w3n-vempty1 c1 2 '值不得為空' "--verify-issue 給空值再給一次正確的（想繞過只能給一次）" -- --reason "done" --verify-issue "" --verify-issue "$V_ISSUE"
+vgate_refuses w3n-vempty2 c2 2 '值不得為空' "--verify-pr 給空值" -- --reason "done" --verify-pr ""
+vgate_refuses w3n-vempty3 c3 2 '互斥' "--evidence 給空值再搭配 --verify-issue（想繞過互斥）" -- --reason "done" --evidence "" --verify-issue "$V_ISSUE"
+vgate_refuses w3n-vempty4 c4 2 '互斥' "--verify-issue 在前、--evidence 給空值在後（想繞過互斥）" -- --reason "done" --verify-issue "$V_ISSUE" --evidence ""
 if [ -s "$GH_CALL_LOG" ]; then
   bad "核對閘門：呼叫端用錯的案例卻呼叫了 gh：$(cat "$GH_CALL_LOG")"
 else
