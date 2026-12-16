@@ -2,7 +2,7 @@
 
 本檔由 orchestrator 在一則 `fyi` 可能是漂移（判準一見 `SKILL.md` Token 表 `fyi` 列）、使用者要求變更 goal，或要叫停、改派、結束某個 worker（`done` 除外）時載入。
 
-goal 不變的叫停、改派或結束（例如使用者直接要求、看門狗升級指到本檔）只取用第 3 步（叫停）與第 5 步（改派、結束）的做法本身，不走第 1、2、4、6 步。goal 要改變時（不論來自一則漂移 `fyi` 或使用者主動要求），依序走完六步，使用者主動要求者略過第 1 步判準一。`done` 的關閉依 `SKILL.md` Token 表 `done` 列，不走本檔。
+goal 不變的叫停、改派或結束（例如使用者直接要求、看門狗升級指到本檔）只取用第 3 步（叫停）與第 5 步（改派、結束）的做法本身，不走第 1、2、4、6 步。goal 要改變時（不論來自一則漂移 `fyi` 或使用者主動要求），依序走完六步，使用者主動要求者略過第 1 步判準一。`done` 的關閉依 `SKILL.md`「done 的核對與關閉」一節，不走本檔。
 
 goal 要改變時依序走六步：
 
@@ -26,7 +26,7 @@ goal 要改變時依序走六步：
    派是任務作廢但人還有用，用 `instruct.sh` 換一個新任務；結束是這個角色不再需要，呼叫
    `shutdown-worker.sh --reason abandon` 或 `superseded` 並附交接檔。凡是停在 `delivered` 的
    worker（第 3 步叫停後仍是 `delivered` 的也算在內），走「結束」之前都要先撥回 `running`（同 `SKILL.md`
-   Token 表 `done` 那一列）。與其他 role 的介面（含 grant 對象）因此改變時，用 `grant-peer.sh` 新增對應授權，或帶
+   「done 的核對與關閉」一節）。與其他 role 的介面（含 grant 對象）因此改變時，用 `grant-peer.sh` 新增對應授權，或帶
    `--revoke` 撤銷；要結束的 worker 若仍被其他 worker 的 `.grants` 指向，`shutdown-worker.sh` 會以
    結束碼 `4` 拒絕，先撤銷再關。**已交付的產物要逐一過目**：要問的是它跟新目標的落差要不要變成新的工作，出口是往前迭代，
    不是回頭改既成事實。

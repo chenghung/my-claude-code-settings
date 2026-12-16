@@ -44,8 +44,10 @@ trap '_hat_suite_on_exit' EXIT
 mkdir -p "$STUB_BIN"
 
 # ---- 樁遮蔽的結構性修法：這份套件全程不讓真實 herdr 出現在 PATH 上 ----
-# herdr 是本檔唯一需要遮蔽的外部二進位（會啟動或附接終端介面、可能連
-# 到真實 socket），也是唯一「跑真的會有副作用」的外部指令；其餘用到的
+# herdr 是本檔最主要需要遮蔽的外部二進位（會啟動或附接終端介面、可能連
+# 到真實 socket），「跑真的會有副作用」；另一個需要遮蔽的是 gh（只在
+# shutdown-worker.sh 的核對閘門那一節用到，跑真的會對 GitHub 發網路請
+# 求），那一節自己建樁並用 hat_assert_gh_stubbed 守衛，見該節說明。其餘用到的
 # 工具（jq／mktemp／mkdir／rm／cat／chmod／grep／tr／dirname／
 # sha256sum／basename／cut／ln／mv／flock／find／wc／sort／date／awk）都
 # 是唯讀或副作用侷限在測試自己的暫存目錄內、零成本，已查證全部位於
@@ -4091,6 +4093,264 @@ if [ -e "$lock_target" ]; then
 else
   pass "關閉：成功關閉後連同鎖檔一併移除，不留孤兒鎖檔"
 fi
+
+# ===== shutdown-worker.sh：done 的外部權威核對閘門（--verify-issue／
+#      --verify-pr）=====
+# 這一節會走到 gh。真實 gh 位於 /usr/bin/gh，在本套件的 PATH
+#（樁目錄＋/usr/bin:/bin）上會被找到；跑到真的 gh 就是對 GitHub 發網路
+# 請求，所以和 herdr 一樣建樁、並且每次改樁都用 hat_assert_gh_stubbed
+# 確認 gh 這個名字解析到樁。樁依第一個引數（issue／pr）讀
+# $GH_RESP/<kind>.{rc,out,err} 決定回應，每次呼叫記到 $GH_CALL_LOG，供
+# 「參數錯誤時 gh 完全沒被呼叫」的斷言使用。
+GH_RESP="$T/gh-resp"
+GH_CALL_LOG="$T/gh-call-log"
+mkdir -p "$GH_RESP"
+
+hat_assert_gh_stubbed() {
+  local stub_dir="$1" section="${2:-}" resolved
+  [ -n "$section" ] || { bad "PATH guard: gh 沒有給本節名稱"; return; }
+  resolved="$(command -v gh || true)"
+  [ "$resolved" = "$stub_dir/gh" ] \
+    || bad "PATH guard[$section]: gh 解析到 '$resolved'，不是樁"
+}
+
+cat > "$STUB_BIN/gh" <<STUB
+#!/usr/bin/env bash
+printf '%s\n' "\$*" >> "$GH_CALL_LOG"
+if [ -f "$GH_RESP/lock-target" ]; then
+  if [ -e "\$(cat "$GH_RESP/lock-target")" ]; then
+    printf 'lock_file_exists\n' > "$GH_RESP/lock-probe"
+  else
+    printf 'no_lock_file\n' > "$GH_RESP/lock-probe"
+  fi
+fi
+kind="\$1"
+[ -f "$GH_RESP/\$kind.err" ] && cat "$GH_RESP/\$kind.err" >&2
+[ -f "$GH_RESP/\$kind.out" ] && cat "$GH_RESP/\$kind.out"
+exit "\$(cat "$GH_RESP/\$kind.rc" 2>/dev/null || echo 99)"
+STUB
+chmod +x "$STUB_BIN/gh"
+hat_assert_gh_stubbed "$STUB_BIN" shutdown-verify-setup
+
+# set_gh <issue|pr> <rc> <stdout> <stderr>：設定樁對這一種 gh 子指令的回應
+set_gh() {
+  printf '%s' "$2" > "$GH_RESP/$1.rc"
+  printf '%s' "$3" > "$GH_RESP/$1.out"
+  printf '%s' "$4" > "$GH_RESP/$1.err"
+  hat_assert_gh_stubbed "$STUB_BIN" "shutdown-verify-$1"
+}
+
+# mk_vworker <name> <序號字母>：建立一個可被正常關閉的 worker 記錄
+mk_vworker() {
+  printf '{"pane_id":"w3N:pV%s","held":false,"tab_id":"w3N:tV%s","stage":"running"}' "$2" "$2" \
+    > "$REG/workers/$1.json"
+}
+
+cat > "$STUB_BIN/herdr" <<STUB
+#!/usr/bin/env bash
+printf '%s\n' "\$*" >> "$HERDR_FULL_ARGS"
+printf '{"result":{}}'
+exit 0
+STUB
+chmod +x "$STUB_BIN/herdr"
+hat_assert_herdr_stubbed "$STUB_BIN" shutdown-verify
+
+V_ISSUE='https://github.com/example-owner/example-repo/issues/42'
+V_PR='https://github.com/example-owner/example-repo/pull/43'
+V_SHA='0123456789abcdef0123456789abcdef01234567'
+PR_MERGED_JSON="{\"baseRefName\":\"main\",\"mergeCommit\":{\"oid\":\"$V_SHA\"},\"mergedAt\":\"2026-12-14T04:26:25Z\",\"state\":\"MERGED\"}"
+EV_ISSUE="issue=$V_ISSUE state=CLOSED"
+EV_PR="pr=$V_PR state=MERGED base=main sha=$V_SHA at=2026-12-14T04:26:25Z"
+
+# ---- issue CLOSED + PR MERGED：成功，證據由腳本產生並歸檔 ----
+mk_vworker w3n-vboth A
+set_gh issue 0 '{"state":"CLOSED"}' ''
+set_gh pr 0 "$PR_MERGED_JSON" ''
+: > "$HERDR_FULL_ARGS"; : > "$GH_CALL_LOG"
+rc=0; vout="$(bash "$SCRIPTS/shutdown-worker.sh" --to w3n-vboth --reason "done" --verify-issue "$V_ISSUE" --verify-pr "$V_PR" 2>/dev/null)" || rc=$?
+if [ "$rc" -eq 0 ]; then
+  pass "核對閘門：issue CLOSED 且 PR MERGED 時成功關閉（rc=0）"
+else
+  bad "核對閘門：兩者皆完成卻得到 rc=$rc"
+fi
+if [ "$(jq -r '.evidence' "$REG/handoff/w3n-vboth.json" 2>/dev/null)" = "$EV_ISSUE $EV_PR" ]; then
+  pass "核對閘門：歸檔的 .evidence 是腳本產生的字串，issue 在前、以一個空白串接"
+else
+  bad "核對閘門：歸檔的 .evidence 不符預期：$(jq -r '.evidence' "$REG/handoff/w3n-vboth.json" 2>/dev/null)"
+fi
+if grep -qxF "verified $EV_ISSUE $EV_PR" <<< "$vout"; then
+  pass "核對閘門：stdout 有 verified 行"
+else
+  bad "核對閘門：stdout 沒有預期的 verified 行：$vout"
+fi
+if [ "$(printf '%s\n' "$vout" | tail -n 1)" = "to=w3n-vboth reason=done tab=w3N:tVA closed" ] \
+   && [ "$(printf '%s\n' "$vout" | head -n 1)" = "verified $EV_ISSUE $EV_PR" ]; then
+  pass "核對閘門：verified 行固定在 to=... closed 之前"
+else
+  bad "核對閘門：stdout 行序不符預期：$vout"
+fi
+if grep -q 'tab close w3N:tVA' "$HERDR_FULL_ARGS"; then
+  pass "核對閘門：成功路徑呼叫了 tab close"
+else
+  bad "核對閘門：成功卻沒有呼叫 tab close"
+fi
+if grep -qxF "issue view $V_ISSUE --json state" "$GH_CALL_LOG" \
+   && grep -qxF "pr view $V_PR --json state,mergedAt,mergeCommit,baseRefName" "$GH_CALL_LOG"; then
+  pass "核對閘門：gh 以約定的子指令與 --json 欄位查詢"
+else
+  bad "核對閘門：gh 呼叫形式不符：$(cat "$GH_CALL_LOG")"
+fi
+if [ ! -e "$REG/workers/w3n-vboth.json" ]; then
+  pass "核對閘門：成功後原始記錄已從 workers/ 移除"
+else
+  bad "核對閘門：成功後 workers/ 記錄還在"
+fi
+
+# ---- 只給 issue ----
+mk_vworker w3n-vissue B
+set_gh issue 0 '{"state":"CLOSED"}' ''
+: > "$HERDR_FULL_ARGS"; : > "$GH_CALL_LOG"
+rc=0; vout="$(bash "$SCRIPTS/shutdown-worker.sh" --to w3n-vissue --reason "done" --verify-issue "$V_ISSUE" 2>/dev/null)" || rc=$?
+if [ "$rc" -eq 0 ] && [ "$(jq -r '.evidence' "$REG/handoff/w3n-vissue.json" 2>/dev/null)" = "$EV_ISSUE" ] \
+   && grep -qxF "verified $EV_ISSUE" <<< "$vout" && grep -q 'tab close w3N:tVB' "$HERDR_FULL_ARGS"; then
+  pass "核對閘門：只給 --verify-issue 成功（證據字串、verified 行、tab close 皆符合）"
+else
+  bad "核對閘門：只給 issue 的成功路徑不符預期（rc=$rc evidence=$(jq -r '.evidence' "$REG/handoff/w3n-vissue.json" 2>/dev/null) out=$vout）"
+fi
+if [ "$(grep -c . "$GH_CALL_LOG")" -eq 1 ]; then
+  pass "核對閘門：只給 issue 時只查 issue，沒有去查 PR"
+else
+  bad "核對閘門：只給 issue 卻呼叫了 gh $(grep -c . "$GH_CALL_LOG") 次"
+fi
+
+# ---- 只給 PR ----
+mk_vworker w3n-vpr C
+set_gh pr 0 "$PR_MERGED_JSON" ''
+: > "$HERDR_FULL_ARGS"; : > "$GH_CALL_LOG"
+rc=0; vout="$(bash "$SCRIPTS/shutdown-worker.sh" --to w3n-vpr --reason "done" --verify-pr "$V_PR" 2>/dev/null)" || rc=$?
+if [ "$rc" -eq 0 ] && [ "$(jq -r '.evidence' "$REG/handoff/w3n-vpr.json" 2>/dev/null)" = "$EV_PR" ] \
+   && grep -qxF "verified $EV_PR" <<< "$vout" && grep -q 'tab close w3N:tVC' "$HERDR_FULL_ARGS"; then
+  pass "核對閘門：只給 --verify-pr 成功（證據字串含 base／sha／at）"
+else
+  bad "核對閘門：只給 PR 的成功路徑不符預期（rc=$rc evidence=$(jq -r '.evidence' "$REG/handoff/w3n-vpr.json" 2>/dev/null) out=$vout）"
+fi
+
+# vgate_refuses <名稱> <序號字母> <預期 rc> <預期 stderr 片段> <描述> -- <本腳本參數...>
+# 共用的「被拒絕」斷言：rc 符合、stderr 含指定片段、沒有 tab close、
+# workers/ 記錄還在、沒有歸檔。
+vgate_refuses() {
+  local name="$1" letter="$2" want_rc="$3" want_msg="$4" desc="$5" vrc=0 verr
+  shift 6
+  mk_vworker "$name" "$letter"
+  : > "$HERDR_FULL_ARGS"
+  bash "$SCRIPTS/shutdown-worker.sh" --to "$name" "$@" >/dev/null 2>"$T/vgate-err" || vrc=$?
+  verr="$(cat "$T/vgate-err")"
+  if [ "$vrc" -eq "$want_rc" ]; then
+    pass "核對閘門：$desc 以 $want_rc 結束"
+  else
+    bad "核對閘門：$desc 得到 rc=$vrc（預期 $want_rc）：$verr"
+  fi
+  case "$verr" in
+    *"$want_msg"*) pass "核對閘門：$desc 的訊息含「$want_msg」" ;;
+    *) bad "核對閘門：$desc 的訊息不含「$want_msg」：$verr" ;;
+  esac
+  if grep -q 'tab close' "$HERDR_FULL_ARGS"; then
+    bad "核對閘門：$desc 卻呼叫了 tab close"
+  else
+    pass "核對閘門：$desc 不關 tab"
+  fi
+  if [ -e "$REG/workers/$name.json" ] && [ ! -e "$REG/handoff/$name.json" ]; then
+    pass "核對閘門：$desc 時記錄仍在 workers/、沒有歸檔"
+  else
+    bad "核對閘門：$desc 動到了 registry"
+  fi
+}
+
+# ---- 狀態不符：以 4 結束，訊息印實際 state ----
+set_gh issue 0 '{"state":"OPEN"}' ''
+: > "$GH_CALL_LOG"
+vgate_refuses w3n-vopen D 4 'OPEN' "issue 為 OPEN" -- --reason "done" --verify-issue "$V_ISSUE"
+
+set_gh pr 0 '{"baseRefName":"main","mergeCommit":null,"mergedAt":null,"state":"OPEN"}' ''
+vgate_refuses w3n-vpropen E 4 'OPEN' "PR 為 OPEN" -- --reason "done" --verify-pr "$V_PR"
+
+set_gh pr 0 '{"baseRefName":"main","mergeCommit":null,"mergedAt":null,"state":"CLOSED"}' ''
+vgate_refuses w3n-vprclosed F 4 'CLOSED' "PR 未合併就 CLOSED" -- --reason "done" --verify-pr "$V_PR"
+
+# 兩者都給、issue 未完成：不得因為 PR 已合併就放行
+set_gh issue 0 '{"state":"OPEN"}' ''
+set_gh pr 0 "$PR_MERGED_JSON" ''
+vgate_refuses w3n-vmixed G 4 'OPEN' "issue 未完成但 PR 已合併" -- --reason "done" --verify-issue "$V_ISSUE" --verify-pr "$V_PR"
+
+# ---- gh 本身失敗：以 1 結束，附 gh 的 stderr 原文 ----
+set_gh issue 1 '' 'GraphQL: Could not resolve to an issue or pull request with the number of 999999. (repository.issue)'
+vgate_refuses w3n-vghfail H 1 'Could not resolve to an issue or pull request with the number of 999999' "gh 查詢失敗（結束碼非 0）" -- --reason "done" --verify-issue "$V_ISSUE"
+
+set_gh issue 0 'not json at all' ''
+vgate_refuses w3n-vbadjson I 1 '不是可解析的 JSON' "gh 輸出不是 JSON" -- --reason "done" --verify-issue "$V_ISSUE"
+
+set_gh issue 0 '{}' ''
+vgate_refuses w3n-vnostate J 1 '缺少欄位' "gh 輸出缺 state 欄位" -- --reason "done" --verify-issue "$V_ISSUE"
+
+set_gh pr 0 '{"baseRefName":"main","mergeCommit":null,"mergedAt":"2026-12-14T04:26:25Z","state":"MERGED"}' ''
+vgate_refuses w3n-vnosha K 1 '缺少欄位' "PR 已 MERGED 但缺 mergeCommit" -- --reason "done" --verify-pr "$V_PR"
+
+# ---- 呼叫端用錯：以 2 結束，且 gh 完全沒被呼叫 ----
+set_gh issue 0 '{"state":"CLOSED"}' ''
+set_gh pr 0 "$PR_MERGED_JSON" ''
+: > "$GH_CALL_LOG"
+vhandoff="$T/verify-handoff.md"; printf 'x\n' > "$vhandoff"
+vgate_refuses w3n-vbad1 L 2 '完整 issue URL' "--verify-issue 給了非 https 的 URL" -- --reason "done" --verify-issue 'http://github.com/example-owner/example-repo/issues/42'
+vgate_refuses w3n-vbad2 M 2 '完整 issue URL' "--verify-issue 缺編號" -- --reason "done" --verify-issue 'https://github.com/example-owner/example-repo/issues/'
+vgate_refuses w3n-vbad3 N 2 '完整 PR URL' "--verify-pr 的 URL 後面帶了多餘字元" -- --reason "done" --verify-pr "${V_PR}/files"
+vgate_refuses w3n-vbad4 O 2 '完整 issue URL' "--verify-issue 給了 PR URL（種類放錯）" -- --reason "done" --verify-issue "$V_PR"
+vgate_refuses w3n-vbad5 P 2 '完整 PR URL' "--verify-pr 給了 issue URL（種類放錯）" -- --reason "done" --verify-pr "$V_ISSUE"
+vgate_refuses w3n-vbad6 Q 2 '互斥' "--evidence 與 --verify-issue 同時給" -- --reason "done" --evidence x --verify-issue "$V_ISSUE"
+vgate_refuses w3n-vbad7 R 2 '互斥' "--evidence 與 --verify-pr 同時給" -- --reason "done" --evidence x --verify-pr "$V_PR"
+vgate_refuses w3n-vbad8 S 2 '只能搭配 --reason done' "abandon 搭配 --verify-issue" -- --reason abandon --handoff-file "$vhandoff" --verify-issue "$V_ISSUE"
+vgate_refuses w3n-vbad9 T 2 '只能搭配 --reason done' "superseded 搭配 --verify-pr" -- --reason superseded --handoff-file "$vhandoff" --verify-pr "$V_PR"
+vgate_refuses w3n-vdup1 W 2 '只能給一次' "--verify-issue 重複給" -- --reason "done" --verify-issue "$V_ISSUE" --verify-issue "$V_ISSUE"
+vgate_refuses w3n-vdup2 X 2 '只能給一次' "--verify-pr 重複給" -- --reason "done" --verify-pr "$V_PR" --verify-pr "$V_PR"
+vgate_refuses w3n-vbadA U 2 '--verify-issue／--verify-pr' "done 的 --evidence 與 --verify-* 兩者皆缺" -- --reason "done"
+if [ -s "$GH_CALL_LOG" ]; then
+  bad "核對閘門：呼叫端用錯的案例卻呼叫了 gh：$(cat "$GH_CALL_LOG")"
+else
+  pass "核對閘門：所有以 2 結束的案例都沒有呼叫 gh"
+fi
+
+# 名稱格式驗證早於核對：不合格的 --to 不會讓 gh 被呼叫
+rc=0; bash "$SCRIPTS/shutdown-worker.sh" --to '../evil' --reason "done" --verify-issue "$V_ISSUE" >/dev/null 2>&1 || rc=$?
+if [ "$rc" -eq 2 ] && [ ! -s "$GH_CALL_LOG" ]; then
+  pass "核對閘門：--to 名稱格式不符時以 2 結束，且沒有呼叫 gh"
+else
+  bad "核對閘門：不合格的 --to 得到 rc=$rc，或 gh 被呼叫了：$(cat "$GH_CALL_LOG")"
+fi
+
+# ---- 核對發生在取得檔案鎖之前：gh 被呼叫時，鎖檔還不存在 ----
+mk_vworker w3n-vlock V
+printf '%s' "$REG/workers/w3n-vlock.json.lock" > "$GH_RESP/lock-target"
+: > "$GH_RESP/lock-probe"
+set_gh issue 0 '{"state":"CLOSED"}' ''
+rc=0; bash "$SCRIPTS/shutdown-worker.sh" --to w3n-vlock --reason "done" --verify-issue "$V_ISSUE" >/dev/null 2>&1 || rc=$?
+rm -f "$GH_RESP/lock-target"
+if [ "$rc" -eq 0 ] && [ "$(cat "$GH_RESP/lock-probe")" = "no_lock_file" ]; then
+  pass "核對閘門：gh 查詢時還沒取得檔案鎖（鎖檔尚未建立），網路查詢不佔住看門狗也要用的鎖"
+else
+  bad "核對閘門：鎖時機不符（rc=$rc probe=$(cat "$GH_RESP/lock-probe")）"
+fi
+
+# ---- 收尾：gh 樁刻意保留，改成「任何呼叫都失敗」----
+# 不移除：移除後 PATH 上的 gh 會重新解析到 /usr/bin/gh，後面不相關的節
+# 若意外走到 gh，就會對 GitHub 發真實網路請求，而且不會有任何訊號。保留
+# 一個以 99 結束並印出訊息的樁，這類意外會變成明確的失敗，而不是悄悄打
+# 到網路。
+cat > "$STUB_BIN/gh" <<'STUB'
+#!/usr/bin/env bash
+printf 'gh 樁：這個位置不該呼叫 gh（%s）\n' "$*" >&2
+exit 99
+STUB
+chmod +x "$STUB_BIN/gh"
+hat_assert_gh_stubbed "$STUB_BIN" shutdown-verify-teardown
 
 # ===== set-worker-field.sh：帶守衛的欄位設定（缺口一）=====
 # 起始準備：不依賴前面小節留下的狀態（同其餘小節「起始準備」的既有作
