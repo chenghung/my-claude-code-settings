@@ -87,17 +87,20 @@ worker 只有一個回報動作（`report.sh`），六個 token 固定不開放�
 - **issue／PR 判準**：判準只由「一個 GitHub issue 已關閉」與「一個 PR 已合併（可限定合併進哪個分支）」組成，
   兩項或其一：
   1. 從摘要取出完整 URL，逐一對上判準的對象：判準或權威來源有指名的，要是同一個（locator 只給編號時比對
-     編號）；沒指名的（例如「被指派的 PR」），要是這個 worker 先前回報中出現過的那一個（例如 `delivered`
-     的 `.locator`）。缺 URL 或對不上，用 `instruct.sh` 請它附上正確的完整 URL 重新回報 `done`；無從比對
-     就改走「其餘判準」。
+     編號，repo 取該 worker 的工作起點）；沒指名的（例如「被指派的 PR」），要是這個 worker 先前回報中
+     出現過的那一個（例如 `delivered` 的 `.locator`）。缺 URL 或對不上，用 `instruct.sh` 請它附上正確的
+     完整 URL 重新回報 `done`；無從比對就改走「其餘判準」。
   2. 呼叫 `shutdown-worker.sh --to <worker> --reason done`，帶判準涉及的 `--verify-issue <issue URL>`、
-     `--verify-pr <PR URL>`；判準限定合併分支（例如「合併進主線」）時加 `--verify-pr-base <分支>`。依結束碼處置：
-     - `4`，訊息是 issue／PR 的實際狀態：當成需要進一步核對的 `fyi`，不關閉；其他 `4` 照
+     `--verify-pr <PR URL>`；判準限定合併分支時加 `--verify-pr-base <分支名>`，判準只寫「主線」這類說法
+     時，分支名取權威來源或啟動包寫明的，都沒寫明就改走「其餘判準」。依結束碼處置：
+     - `4`，訊息是 issue／PR 的實際狀態：判準未成立，處置見下方「判準未成立時」；其他 `4` 照
        `references/script-reference.md` 該列處理。
-     - `2`，URL 格式不符：請 worker 附上正確 URL 重新回報。
-     - `1`：把錯誤訊息原文交給人類，worker 留著不關，也不改帶 `--evidence` 繞過查證。
+     - `2`，訊息指出 URL 不合：同第 1 步缺 URL 的處置；其他 `2` 是呼叫端用錯，修正呼叫。
+     - `1`：把錯誤訊息原文交給人類，不改帶 `--evidence` 繞過查證。
 - **其餘判準**（含其他條件，例如 CI 通過；牽涉多個 issue／PR；或上一條無從比對）：派調查者核對整條判準，
-  屬實才帶 `--evidence <外部可查證的事實>` 關閉，否則當成需要進一步核對的 `fyi`，不關閉。
+  屬實才帶 `--evidence <外部可查證的事實>` 關閉。
+
+判準未成立時不關閉：用 `instruct.sh` 把查到的實際狀態告訴 worker，請它在判準成立後再回報 `done`。
 
 關閉前 `.stage` 不能是 `delivered`，否則以結束碼 `4` 拒絕。成功發出（結束碼 `0` 或 `7`）的非 halt 下行都會
 把 `delivered` 撥回 `running`，撞得到的只有兩條路徑：交付之後再也沒收過任何下行，或收到的最後一則是叫停——

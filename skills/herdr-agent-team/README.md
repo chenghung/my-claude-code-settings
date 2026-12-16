@@ -561,13 +561,14 @@ flowchart TD
     dq -->|"否 有更好的做法不算"| nr["不回覆 worker 會繼續做"]
     t -->|"need-you"| ny["instruct.sh --reply-to 序號 回覆"]
     t -->|"delivered"| dl["set-worker-field.sh<br/>stage 設為 delivered 不關閉"]
-    t -->|"done"| dk{"判準只由一個 issue 已關閉<br/>與一個 PR 已合併組成"}
+    t -->|"done"| dk{"判準只由一個 issue 已關閉<br/>及／或一個 PR 已合併組成"}
     dk -->|"是"| um{"URL 對得上<br/>判準指名的對象"}
     um -->|"缺或對不上"| ir["instruct.sh 請 worker<br/>附正確 URL 重報"]
     um -->|"無從比對"| dn
     um -->|"對得上"| sv["shutdown-worker.sh --reason done<br/>判準涉及的 --verify-*<br/>腳本查證後關閉"]
-    sv -->|"結束碼 4 訊息指出狀態不符"| fy["當成 fyi 處理 不關閉"]
+    sv -->|"結束碼 4 訊息指出狀態不符"| fy["不關閉 instruct.sh 告知實際狀態<br/>判準成立後再回報 done"]
     sv -->|"結束碼 1 gh 失敗"| hu["錯誤原文交給人類 不關閉"]
+    sv -->|"結束碼 2 URL 不合"| ir
     dk -->|"否"| dn{"調查者核對<br/>外部證據確實存在"}
     dn -->|"是"| sd["shutdown-worker.sh<br/>--reason done --evidence"]
     dn -->|"否"| fy

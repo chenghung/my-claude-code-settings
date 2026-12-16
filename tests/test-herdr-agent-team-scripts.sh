@@ -47,9 +47,9 @@ mkdir -p "$STUB_BIN"
 # herdr 是本檔最主要需要遮蔽的外部二進位（會啟動或附接終端介面、可能連
 # 到真實 socket），「跑真的會有副作用」；另一個需要遮蔽的是 gh（只在
 # shutdown-worker.sh 的核對閘門那一節用到，跑真的會對 GitHub 發網路請
-# 求），那一節自己建樁並用 hat_assert_gh_stubbed 守衛，見該節說明。其餘用到的
-# 工具（jq／mktemp／mkdir／rm／cat／chmod／grep／tr／dirname／
-# sha256sum／basename／cut／ln／mv／flock／find／wc／sort／date／awk）都
+# 求），那一節自己建樁並用 hat_assert_gh_stubbed 守衛，見該節說明。
+# 其餘用到的工具（jq／mktemp／mkdir／rm／cat／chmod／grep／tr／
+# dirname／sha256sum／basename／cut／ln／mv／flock／find／wc／sort／date／awk）都
 # 是唯讀或副作用侷限在測試自己的暫存目錄內、零成本，已查證全部位於
 # /usr/bin，跑真的完全安全（Task 2 新增 mv／flock／find／wc／sort 五
 # 項，用於 hat_json_set 的加鎖讀改寫與 hat_worker_list／測試斷言本身，
@@ -4110,8 +4110,11 @@ hat_assert_gh_stubbed() {
   local stub_dir="$1" section="${2:-}" resolved
   [ -n "$section" ] || { bad "PATH guard: gh 沒有給本節名稱"; return; }
   resolved="$(command -v gh || true)"
-  [ "$resolved" = "$stub_dir/gh" ] \
-    || bad "PATH guard[$section]: gh 解析到 '$resolved'，不是樁"
+  if [ "$resolved" != "$stub_dir/gh" ]; then
+    bad "PATH guard[$section]: gh 解析到 '$resolved'，不是樁"
+    # 缺樁就停：繼續跑下去會讓後面的案例打到真的 gh（網路）。
+    exit 1
+  fi
 }
 
 cat > "$STUB_BIN/gh" <<STUB
@@ -4265,12 +4268,22 @@ fi
 mk_vworker w3n-vdeliv D3
 jq '.stage = "delivered"' "$REG/workers/w3n-vdeliv.json" > "$T/t" && mv "$T/t" "$REG/workers/w3n-vdeliv.json"
 set_gh issue 0 '{"state":"CLOSED"}' ''
-: > "$HERDR_FULL_ARGS"
-rc=0; vout="$(bash "$SCRIPTS/shutdown-worker.sh" --to w3n-vdeliv --reason "done" --verify-issue "$V_ISSUE" 2>/dev/null)" || rc=$?
+: > "$HERDR_FULL_ARGS"; : > "$GH_CALL_LOG"
+rc=0; vout="$(bash "$SCRIPTS/shutdown-worker.sh" --to w3n-vdeliv --reason "done" --verify-issue "$V_ISSUE" 2>"$T/vdeliv-err")" || rc=$?
 if [ "$rc" -eq 4 ]; then
   pass "核對閘門：核對通過但 stage 是 delivered 時以 4 結束"
 else
   bad "核對閘門：delivered 的 worker 得到 rc=$rc"
+fi
+if grep -q 'delivered' "$T/vdeliv-err"; then
+  pass "核對閘門：被 delivered 守衛擋下時 stderr 說明是 delivered 關卡"
+else
+  bad "核對閘門：擋下的原因不是 delivered 守衛：$(cat "$T/vdeliv-err")"
+fi
+if [ "$(grep -c . "$GH_CALL_LOG")" -eq 1 ]; then
+  pass "核對閘門：gh 恰被呼叫一次，代表核對確實通過之後才被 delivered 守衛擋下"
+else
+  bad "核對閘門：gh 呼叫次數不是 1：$(cat "$GH_CALL_LOG")"
 fi
 case "$vout" in
   *verified*) bad "核對閘門：被 delivered 守衛擋下卻印出 verified：$vout" ;;
@@ -4341,6 +4354,12 @@ vgate_refuses w3n-vnostate J 1 '缺少欄位' "gh 輸出缺 state 欄位" -- --r
 
 set_gh pr 0 '{"baseRefName":"main","mergeCommit":null,"mergedAt":"2026-12-14T04:26:25Z","state":"MERGED"}' ''
 vgate_refuses w3n-vnosha K 1 '缺少欄位' "PR 已 MERGED 但缺 mergeCommit" -- --reason "done" --verify-pr "$V_PR"
+
+set_gh issue 0 'null' ''
+vgate_refuses w3n-vnull a7 1 '無法解析或結構不符' "gh 輸出是 JSON null" -- --reason "done" --verify-issue "$V_ISSUE"
+
+set_gh issue 0 '' ''
+vgate_refuses w3n-vempty a8 1 '無法解析或結構不符' "gh 結束碼 0 但輸出是空的" -- --reason "done" --verify-issue "$V_ISSUE"
 
 set_gh issue 0 '[]' ''
 vgate_refuses w3n-varr a1 1 '無法解析或結構不符' "gh 輸出是 JSON 但不是物件（[]）" -- --reason "done" --verify-issue "$V_ISSUE"
