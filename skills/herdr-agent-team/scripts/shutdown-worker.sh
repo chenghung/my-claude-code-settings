@@ -4,7 +4,10 @@
 #
 # 用法：
 #   shutdown-worker.sh --to <worker> --reason <done|abandon|superseded> \
-#     [--evidence <外部可查證的事實>] [--handoff-file <路徑>]
+#     [--evidence <外部可查證的事實> |
+#      [--verify-issue <issue URL>]
+#      [--verify-pr <PR URL> [--verify-pr-base <分支>]]] \
+#     [--handoff-file <路徑>]
 #
 # 職責（規格 §11、§12 的 `shutdown` 動作）：關閉一個 worker——不可逆，
 # 不支援 resume。
@@ -13,11 +16,38 @@
 # 這個設計刻意放棄 resume：關掉一個 worker 就是丟掉它整個 session，回
 # 不去。全部重量因此壓在關閉前這一次確認上，而上層看不到 worker 實際
 # 做了什麼，「完成」不能靠自我宣告，證據必須是外部查得到的事實
-# （`--reason done` 帶 `--evidence`）。放棄或被取代的情形則反過來：交
-# 接檔（`--handoff-file`）往往比完成證明更有價值——工作隔離區裡已經做
-# 好的部分，接手的人拿得到，那些東西本來會隨 session 一起消失。兩者都
-# 缺席以 2 結束（呼叫端用錯，不是守衛不通過），因為這是純粹的參數完整
-# 性問題，不需要碰 registry 就能判斷。
+# （`--reason done` 帶 `--evidence`，或由 `--verify-*` 產生）。放棄或被
+# 取代的情形則反過來：交接檔（`--handoff-file`）往往比完成證明更有價
+# 值——工作隔離區裡已經做好的部分，接手的人拿得到，那些東西本來會隨
+# session 一起消失。兩者都缺席以 2 結束（呼叫端用錯，不是守衛不通
+# 過），因為這是純粹的參數完整性問題，不需要碰 registry 就能判斷。
+#
+# ---- done 的核對閘門：`--verify-*` ----
+# 關閉前由本腳本用 gh 查 issue／PR 狀態：查詢欄位固定、輸出有上限，不必
+# 派 subagent。
+#   - 參數規則（違反以 2 結束）：`--verify-*` 只能搭配 `--reason done`，
+#     與 `--evidence` 互斥（只看旗標出現過，`--evidence ""` 也算）；
+#     `done` 時非空的 `--evidence`、`--verify-issue`、`--verify-pr` 至少
+#     要有其一；`--verify-pr-base` 只能搭配 `--verify-pr`；每個
+#     `--verify-*` 只能給一次、值不得為空；URL 只收完整形式
+#     `https://github.com/<owner>/<repo>/issues/<數字>`（issue）或
+#     `.../pull/<數字>`（PR）。
+#   - 種類由本腳本依 URL 格式判斷，不交給 gh：實測 `gh issue view <PR
+#     URL>` 不會失敗，而是回傳那個 PR 的狀態。
+#   - issue 的 state 必須是 `CLOSED`；PR 的 state 必須是 `MERGED`，給了
+#     `--verify-pr-base` 時 PR 的 `baseRefName` 還必須等於它（判準若是
+#     「合併進主線」，只驗 MERGED 會放行合併到別的分支的 PR）。兩個
+#     URL 同時給時兩者都要通過。不符以 4 結束（呼叫端沒用錯，是現況不
+#     允許關閉），訊息印出查到的實際值。
+#   - 以 1 結束：gh 結束碼非 0（附 stderr 原文）、輸出無法解析或結構不
+#     符、缺欄位。
+#   - 核對在參數檢查與 `hat_assert_agent_name` 之後、取得檔案鎖之前：
+#     網路查詢可能很慢，不能佔住 watchdog.sh 也要用的那把鎖。代價是查證
+#     與關閉之間隔著一段時間，issue 被重開／PR 被還原不是這道閘門能擋
+#     的，它要擋的是「根本還沒完成就關」。
+#   - 全部通過時，產生的證據字串（格式見下方程式碼）取代 `--evidence`，
+#     走原本的歸檔流程（寫進 `handoff/<name>.json` 的 `.evidence`），並
+#     在最後那行 `to=... closed` 之前多印一行 `verified <證據字串>`。
 #
 # ---- 交付點不等於終點：`delivered` 關卡不得走本腳本 ----
 # 產物可以給人用了，不代表不會再有工作——review 回來要改就回到執行
@@ -111,9 +141,7 @@
 # 三道守衛（workspace 邊界、有人在等就拒絕、delivered 關卡）已經是
 # 比通用 dry-run 更貼題的安全機制——它們強迫呼叫端在呼叫當下就把「憑什
 # 麼現在關」講清楚並通過查證，而不是先乾跑一次看看會不會被擋、再决定
-# 要不要真的關。介面簽章也是任務簡報逐字給定的固定形式
-#（`--to`／`--reason`／`--evidence`／`--handoff-file` 四項），不添加簡
-# 報沒有要求的選項。
+# 要不要真的關。旗標以檔頭用法一節為準，不添加其他選項。
 set -euo pipefail
 IFS=$'\n\t'
 
@@ -171,6 +199,9 @@ hat_grant_points_to() {
 }
 
 to="" reason="" evidence="" handoff_file=""
+verify_issue="" verify_pr="" verify_pr_base=""
+# have_*：該旗標是否給過，不看值是否為空（`--evidence ""` 也算給過）。
+have_evidence=0 have_verify_issue=0 have_verify_pr=0 have_verify_pr_base=0
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -182,7 +213,26 @@ while [ "$#" -gt 0 ]; do
       reason="$2"; shift 2 ;;
     --evidence)
       [ "$#" -ge 2 ] || hat_die 2 "shutdown-worker.sh: --evidence 缺值"
+      have_evidence=1
       evidence="$2"; shift 2 ;;
+    --verify-issue)
+      [ "$#" -ge 2 ] || hat_die 2 "shutdown-worker.sh: --verify-issue 缺值"
+      [ "$have_verify_issue" -eq 0 ] || hat_die 2 "shutdown-worker.sh: --verify-issue 只能給一次"
+      [ -n "$2" ] || hat_die 2 "shutdown-worker.sh: --verify-issue 的值不得為空"
+      have_verify_issue=1
+      verify_issue="$2"; shift 2 ;;
+    --verify-pr)
+      [ "$#" -ge 2 ] || hat_die 2 "shutdown-worker.sh: --verify-pr 缺值"
+      [ "$have_verify_pr" -eq 0 ] || hat_die 2 "shutdown-worker.sh: --verify-pr 只能給一次"
+      [ -n "$2" ] || hat_die 2 "shutdown-worker.sh: --verify-pr 的值不得為空"
+      have_verify_pr=1
+      verify_pr="$2"; shift 2 ;;
+    --verify-pr-base)
+      [ "$#" -ge 2 ] || hat_die 2 "shutdown-worker.sh: --verify-pr-base 缺值"
+      [ "$have_verify_pr_base" -eq 0 ] || hat_die 2 "shutdown-worker.sh: --verify-pr-base 只能給一次"
+      [ -n "$2" ] || hat_die 2 "shutdown-worker.sh: --verify-pr-base 的值不得為空"
+      have_verify_pr_base=1
+      verify_pr_base="$2"; shift 2 ;;
     --handoff-file)
       [ "$#" -ge 2 ] || hat_die 2 "shutdown-worker.sh: --handoff-file 缺值"
       handoff_file="$2"; shift 2 ;;
@@ -207,8 +257,32 @@ esac
 
 # ---- 必填證據／交接檔：純參數完整性檢查，不需要碰 registry（見檔頭
 #      「為什麼證據是必填的」一節）----
-if [ "$reason" = "done" ] && [ -z "$evidence" ]; then
-  hat_die 2 "shutdown-worker.sh: --reason done 必須帶 --evidence（外部可查證的事實），缺席拒絕：關閉前的這一次確認是唯一的把關點"
+have_any_verify=$((have_verify_issue + have_verify_pr + have_verify_pr_base))
+
+if [ "$have_evidence" -eq 1 ] && [ "$have_any_verify" -gt 0 ]; then
+  hat_die 2 "shutdown-worker.sh: --evidence 與 --verify-* 互斥：證據要嘛由呼叫端自己給，要嘛由本腳本查證後產生，不能兩者並用"
+fi
+
+if [ "$reason" != "done" ] && [ "$have_any_verify" -gt 0 ]; then
+  hat_die 2 "shutdown-worker.sh: --verify-* 只能搭配 --reason done，--reason $reason 不適用"
+fi
+
+if [ "$have_verify_pr_base" -eq 1 ] && [ "$have_verify_pr" -eq 0 ]; then
+  hat_die 2 "shutdown-worker.sh: --verify-pr-base 只能搭配 --verify-pr"
+fi
+
+if [ "$reason" = "done" ] && [ -z "$evidence" ] && [ "$have_verify_issue" -eq 0 ] && [ "$have_verify_pr" -eq 0 ]; then
+  hat_die 2 "shutdown-worker.sh: --reason done 必須帶 --evidence（外部可查證的事實），或帶 --verify-issue／--verify-pr（由本腳本用 gh 查證），兩種都缺席拒絕：關閉前的這一次確認是唯一的把關點"
+fi
+
+# ---- --verify-* 只收完整 URL，種類由本腳本依格式判斷（見檔頭「done 的
+#      核對閘門」一節）----
+hat_url_owner_repo='[A-Za-z0-9._-]+/[A-Za-z0-9._-]+'
+if [ "$have_verify_issue" -eq 1 ] && ! [[ "$verify_issue" =~ ^https://github\.com/${hat_url_owner_repo}/issues/[0-9]+$ ]]; then
+  hat_die 2 "shutdown-worker.sh: --verify-issue 只收完整 issue URL（https://github.com/<owner>/<repo>/issues/<數字>），收到：$verify_issue"
+fi
+if [ "$have_verify_pr" -eq 1 ] && ! [[ "$verify_pr" =~ ^https://github\.com/${hat_url_owner_repo}/pull/[0-9]+$ ]]; then
+  hat_die 2 "shutdown-worker.sh: --verify-pr 只收完整 PR URL（https://github.com/<owner>/<repo>/pull/<數字>），收到：$verify_pr"
 fi
 
 if { [ "$reason" = "abandon" ] || [ "$reason" = "superseded" ]; } && [ -z "$handoff_file" ]; then
@@ -221,6 +295,64 @@ fi
 
 # ---- 名稱格式驗證早於組 registry 路徑（見檔頭「入口守衛」一節）----
 hat_assert_agent_name "$to"
+
+# ---- done 的核對：在取得檔案鎖之前，規則見檔頭「核對閘門」一節 ----
+# hat_gh_json <gh 子指令> <URL> <--json 欄位>
+# 成功時印出 gh 的 stdout（JSON）；gh 失敗以 1 結束並附 stderr 原文。
+# stderr 寫進暫存檔而不併進 stdout，避免警告污染要被 jq 解析的 JSON。
+hat_gh_json() {
+  local sub="$1" url="$2" fields="$3" errfile out err rc=0
+  errfile="$(mktemp)" || hat_die 1 "shutdown-worker.sh: 無法建立暫存檔，無法執行 gh 查證"
+  out="$(gh "$sub" view "$url" --json "$fields" 2>"$errfile")" || rc=$?
+  err="$(cat "$errfile")"
+  rm -f "$errfile"
+  if [ "$rc" -ne 0 ]; then
+    hat_die 1 "shutdown-worker.sh: gh $sub view 失敗（結束碼 $rc），不關閉：$url
+$err"
+  fi
+  printf '%s\n' "$out"
+}
+
+# hat_verify_field <json> <jq 路徑> <URL> <gh 子指令>
+# 取出字串欄位；頂層不是物件（含空輸出、null）、或路徑結構不符，以 1
+# 結束並說「無法解析或結構不符」；欄位缺失／不是非空字串另說「缺少欄位」。
+hat_verify_field() {
+  local json="$1" path="$2" url="$3" sub="$4" value
+  jq -e 'type == "object"' >/dev/null 2>&1 <<< "$json" \
+    || hat_die 1 "shutdown-worker.sh: gh $sub view 的輸出無法解析或結構不符，不關閉：$url"
+  value="$(jq -r "$path | if type == \"string\" and length > 0 then . else empty end" <<< "$json" 2>/dev/null)" \
+    || hat_die 1 "shutdown-worker.sh: gh $sub view 的輸出無法解析或結構不符，不關閉：$url"
+  [ -n "$value" ] || hat_die 1 "shutdown-worker.sh: gh $sub view 的輸出缺少欄位 $path，不關閉：$url"
+  printf '%s\n' "$value"
+}
+
+verified_evidence=""
+if [ "$have_verify_issue" -eq 1 ]; then
+  issue_json="$(hat_gh_json issue "$verify_issue" state)"
+  issue_state="$(hat_verify_field "$issue_json" '.state' "$verify_issue" issue)"
+  if [ "$issue_state" != "CLOSED" ]; then
+    hat_die 4 "shutdown-worker.sh: issue 尚未完成，拒絕關閉：$verify_issue 的 state 是 $issue_state（需要 CLOSED）"
+  fi
+  verified_evidence="issue=$verify_issue state=$issue_state"
+fi
+if [ "$have_verify_pr" -eq 1 ]; then
+  pr_json="$(hat_gh_json pr "$verify_pr" state,mergedAt,mergeCommit,baseRefName)"
+  pr_state="$(hat_verify_field "$pr_json" '.state' "$verify_pr" pr)"
+  if [ "$pr_state" != "MERGED" ]; then
+    hat_die 4 "shutdown-worker.sh: PR 尚未合併，拒絕關閉：$verify_pr 的 state 是 $pr_state（需要 MERGED）"
+  fi
+  pr_base="$(hat_verify_field "$pr_json" '.baseRefName' "$verify_pr" pr)"
+  if [ "$have_verify_pr_base" -eq 1 ] && [ "$pr_base" != "$verify_pr_base" ]; then
+    hat_die 4 "shutdown-worker.sh: PR 沒有合併進指定的分支，拒絕關閉：$verify_pr 的 base 是 $pr_base（需要 $verify_pr_base）"
+  fi
+  pr_sha="$(hat_verify_field "$pr_json" '.mergeCommit.oid' "$verify_pr" pr)"
+  pr_at="$(hat_verify_field "$pr_json" '.mergedAt' "$verify_pr" pr)"
+  pr_evidence="pr=$verify_pr state=$pr_state base=$pr_base sha=$pr_sha at=$pr_at"
+  verified_evidence="${verified_evidence:+$verified_evidence }$pr_evidence"
+fi
+if [ -n "$verified_evidence" ]; then
+  evidence="$verified_evidence"
+fi
 
 registry_root="$(hat_registry_root)"
 worker_file="$registry_root/workers/$to.json"
@@ -316,5 +448,8 @@ fi
 #      束；但 workers/ 目錄不會留下一個指不到任何現存記錄的孤兒鎖檔----
 rm -f "$worker_file" "$lock_file"
 
+if [ -n "$verified_evidence" ]; then
+  printf 'verified %s\n' "$verified_evidence"
+fi
 printf 'to=%s reason=%s tab=%s closed\n' "$to" "$reason" "$tab_id"
 exit 0

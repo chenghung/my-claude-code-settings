@@ -17,6 +17,7 @@
 - 需求為對既有 shell 腳本做唯讀稽核、只要 advisory findings 時，委派 `shell-script-reviewer`；需要實際產生或修改腳本（含 safety hardening）時，委派 `shell-script-developer`。
 - 當任務涉及建立或修改 issue 或 PR 的標題或內文時，應先依對象觸發 `github-issue-authoring`（issue）或 `github-pr-authoring`（PR）skill 進行內容組裝，再委派 `github-manager` 執行。
 - 當任務涉及回覆或收合 reviewer 的 PR 審查留言時，應先觸發 `github-review-comment-reply` skill 進行分類與回覆組裝，再委派 `github-manager` 執行張貼與 resolve。
+- 例外：skill 文件指明由 main agent 直接呼叫、且對 GitHub 只做 gh 唯讀查詢的 skill 自帶腳本（例如 `herdr-agent-team` 的 `shutdown-worker.sh --verify-*`），照該 skill 直接呼叫；main agent 自己下的 gh 指令仍委派 `github-manager`。
 
 ## Delegation Contract
 
