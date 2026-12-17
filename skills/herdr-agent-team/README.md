@@ -562,7 +562,7 @@ flowchart TD
     t -->|"need-you"| ny["instruct.sh --reply-to 序號 回覆"]
     t -->|"delivered"| dl["set-worker-field.sh<br/>stage 設為 delivered 不關閉"]
     t -->|"done"| dk{"判準只由一個 issue 已關閉<br/>及／或一個 PR 已合併組成"}
-    dk -->|"是"| um{"URL 對得上<br/>判準指名的對象"}
+    dk -->|"是"| um{"URL 對得上判準指名的對象<br/>限定分支時分支名已寫明"}
     um -->|"缺或對不上"| ir["instruct.sh 請 worker<br/>附正確 URL 重報"]
     um -->|"無從比對或分支名未寫明"| dn
     um -->|"對得上"| sv["shutdown-worker.sh --reason done<br/>判準涉及的 --verify-*<br/>腳本查證後關閉"]

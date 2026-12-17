@@ -86,10 +86,10 @@ worker 只有一個回報動作（`report.sh`），六個 token 固定不開放�
 
 - **issue／PR 判準**：判準只由「一個 GitHub issue 已關閉」與「一個 PR 已合併（可限定合併進哪個分支）」組成，
   兩項或其一：
-  1. 從摘要取出完整 URL，逐一對上判準的對象：判準或權威來源有指名的，要是同一個（權威來源的 locator 只給
-     編號時比對編號，repo 取該 worker 工作起點所在的 GitHub repo）；沒指名的（例如「被指派的 PR」），
-     要是這個 worker 先前回報中出現過的那一個（例如 `delivered` 的 `.locator`）。缺 URL 或對不上，用
-     `instruct.sh` 請它附上正確的完整 URL 重新回報 `done`；無從比對就改走「其餘判準」。
+  1. 從摘要取出完整 URL，逐一對上判準的對象：判準或權威來源指名的，須是同一個（權威來源只給編號時
+     比對編號，repo 取該 worker 工作起點所在的 GitHub repo）；未指名的（例如「被指派的 PR」），須是
+     這個 worker 先前回報過的那一個（例如 `delivered` 的 `.locator`）。缺 URL 或對不上，用 `instruct.sh`
+     請它附正確的完整 URL 重報 `done`；無從比對就改走「其餘判準」。
   2. 呼叫 `shutdown-worker.sh --to <worker> --reason done`，帶判準涉及的 `--verify-issue <issue URL>`、
      `--verify-pr <PR URL>`；判準限定合併分支時加 `--verify-pr-base <分支名>`，判準只寫「主線」這類說法
      時，分支名取權威來源或啟動包寫明的，都沒寫明就改走「其餘判準」。依結束碼處置：
@@ -141,8 +141,8 @@ orchestrator 自己不讀畫面、不打開回報的細節檔、不讀 `peer-log
   計數歸零、條件解除，通常會這樣，但不保證——自發恢復併進推進或下行引發的回合時會被吸收、不歸零，短於
   一個輪詢間隔的回合看不到進入活動狀態、也不歸零，各 provider 背景工作結束後會不會自己開新回合也未經驗證
 - 需要讀 `peer-log/` 了解兩個 worker 之間談了什麼
-- 需要核對外部權威是否真的吻合：一則 `done` 回報落在「done 的核對與關閉」的其餘判準時，要核對它的
-  證據；一則 `delivered` 回報要核對交付的產物是否確實存在（例如一個 PR 或本機檔案）。交付點原文讀
+- 需要核對外部權威是否吻合：`done` 落在「done 的核對與關閉」的其餘判準時，核對整條判準（判準原文
+  一併提供）；`delivered` 核對交付的產物是否確實存在（例如一個 PR 或本機檔案），交付點原文讀
   `workers/<name>.json` 的 `.delivery_point`，委派時一併提供
 
 委派牽涉讀某個 worker 畫面或判讀核准框時，先呼叫一次 `team-status.sh`，把這次輸出（或至少其中的

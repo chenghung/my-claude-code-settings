@@ -26,22 +26,21 @@
 # 關閉前由本腳本用 gh 查 issue／PR 狀態：查詢欄位固定、輸出有上限，不必
 # 派 subagent。
 #   - 參數規則（違反以 2 結束）：`--verify-*` 只能搭配 `--reason done`，
-#     與 `--evidence` 互斥；`done` 時 `--evidence`、`--verify-issue`、
-#     `--verify-pr` 至少要有其一；`--verify-pr-base` 只能搭配
-#     `--verify-pr`；每個 `--verify-*` 只能給一次、值不得為空；URL 只收
-#     完整形式 `https://github.com/<owner>/<repo>/issues/<數字>`（issue）
-#     或 `.../pull/<數字>`（PR）。
-#   - `--evidence` 以「出現過」判斷互斥（`--evidence ""` 也算給過），不
-#     看值是否為空。
+#     與 `--evidence` 互斥（只看旗標出現過，`--evidence ""` 也算）；
+#     `done` 時非空的 `--evidence`、`--verify-issue`、`--verify-pr` 至少
+#     要有其一；`--verify-pr-base` 只能搭配 `--verify-pr`；每個
+#     `--verify-*` 只能給一次、值不得為空；URL 只收完整形式
+#     `https://github.com/<owner>/<repo>/issues/<數字>`（issue）或
+#     `.../pull/<數字>`（PR）。
 #   - 種類由本腳本依 URL 格式判斷，不交給 gh：實測 `gh issue view <PR
-#     URL>` 結束碼 0 並回傳那個 PR 的狀態，gh 不會因種類放錯而失敗。
+#     URL>` 不會失敗，而是回傳那個 PR 的狀態。
 #   - issue 的 state 必須是 `CLOSED`；PR 的 state 必須是 `MERGED`，給了
-#     `--verify-pr-base` 時 PR 的 `baseRefName` 還必須等於它（完成判準是
-#     「PR 已合併進主線」，只驗 MERGED 會放行合併到別的分支的 PR）。兩個
+#     `--verify-pr-base` 時 PR 的 `baseRefName` 還必須等於它（判準若是
+#     「合併進主線」，只驗 MERGED 會放行合併到別的分支的 PR）。兩個
 #     URL 同時給時兩者都要通過。不符以 4 結束（呼叫端沒用錯，是現況不
 #     允許關閉），訊息印出查到的實際值。
 #   - 以 1 結束：gh 結束碼非 0（附 stderr 原文）、輸出無法解析或結構不
-#     符、缺欄位；皆發生在 `tab close` 之前。
+#     符、缺欄位。
 #   - 核對在參數檢查與 `hat_assert_agent_name` 之後、取得檔案鎖之前：
 #     網路查詢可能很慢，不能佔住 watchdog.sh 也要用的那把鎖。代價是查證
 #     與關閉之間隔著一段時間，issue 被重開／PR 被還原不是這道閘門能擋
@@ -201,8 +200,7 @@ hat_grant_points_to() {
 
 to="" reason="" evidence="" handoff_file=""
 verify_issue="" verify_pr="" verify_pr_base=""
-# 旗標「出現過」的記號：`--evidence` 與 `--verify-*` 的互斥靠它判斷（見
-# 檔頭閘門一節），不看值是否為空。
+# have_*：該旗標是否給過，不看值是否為空（`--evidence ""` 也算給過）。
 have_evidence=0 have_verify_issue=0 have_verify_pr=0 have_verify_pr_base=0
 
 while [ "$#" -gt 0 ]; do
