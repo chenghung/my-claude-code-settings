@@ -86,10 +86,10 @@ worker 只有一個回報動作（`report.sh`），六個 token 固定不開放�
 
 - **issue／PR 判準**：判準只由「一個 GitHub issue 已關閉」與「一個 PR 已合併（可限定合併進哪個分支）」組成，
   兩項或其一：
-  1. 從摘要取出完整 URL，逐一對上判準的對象：判準或權威來源有指名的，要是同一個（locator 只給編號時比對
-     編號，repo 取該 worker 的工作起點）；沒指名的（例如「被指派的 PR」），要是這個 worker 先前回報中
-     出現過的那一個（例如 `delivered` 的 `.locator`）。缺 URL 或對不上，用 `instruct.sh` 請它附上正確的
-     完整 URL 重新回報 `done`；無從比對就改走「其餘判準」。
+  1. 從摘要取出完整 URL，逐一對上判準的對象：判準或權威來源有指名的，要是同一個（權威來源的 locator 只給
+     編號時比對編號，repo 取該 worker 工作起點所在的 GitHub repo）；沒指名的（例如「被指派的 PR」），
+     要是這個 worker 先前回報中出現過的那一個（例如 `delivered` 的 `.locator`）。缺 URL 或對不上，用
+     `instruct.sh` 請它附上正確的完整 URL 重新回報 `done`；無從比對就改走「其餘判準」。
   2. 呼叫 `shutdown-worker.sh --to <worker> --reason done`，帶判準涉及的 `--verify-issue <issue URL>`、
      `--verify-pr <PR URL>`；判準限定合併分支時加 `--verify-pr-base <分支名>`，判準只寫「主線」這類說法
      時，分支名取權威來源或啟動包寫明的，都沒寫明就改走「其餘判準」。依結束碼處置：
@@ -97,7 +97,7 @@ worker 只有一個回報動作（`report.sh`），六個 token 固定不開放�
        `references/script-reference.md` 該列處理。
      - `2`，訊息指出 URL 不合：同第 1 步缺 URL 的處置；其他 `2` 是呼叫端用錯，修正呼叫。
      - `1`：把錯誤訊息原文交給人類，不改帶 `--evidence` 繞過查證。
-- **其餘判準**（含其他條件，例如 CI 通過；牽涉多個 issue／PR；或上一條無從比對）：派調查者核對整條判準，
+- **其餘判準**（判準含 issue／PR 以外的條件或多個 issue／PR，以及上一條改走這裡的）：派調查者核對整條判準，
   屬實才帶 `--evidence <外部可查證的事實>` 關閉。
 
 判準未成立時不關閉：用 `instruct.sh` 把查到的實際狀態告訴 worker，請它在判準成立後再回報 `done`。
@@ -121,7 +121,7 @@ orchestrator 自己不讀畫面、不打開回報的細節檔、不讀 `peer-log
 收回它重新組織過的結論。`fetch-detail.sh --seq <序號>` 只回傳路徑字串、不含內容，orchestrator 可以
 自己呼叫；打開那個路徑讀內容的是調查者。委派時機：
 
-- 某則 `fyi`／`need-you`／`done` 的摘要不足以判斷該怎麼處置，需要讀細節檔內容
+- 某則 `fyi`／`need-you` 的摘要不足以判斷該怎麼處置，需要讀細節檔內容
 - 某個 worker 的 herdr 狀態是 `blocked`，需要知道是哪一種核准框、該按哪一顆鍵、那一顆放行什麼。
   **判讀回來有三種出口**：可以代按的就呼叫 `press-approval.sh`；**工作區信任框**（只有使用者本人
   答得了）與**放行範圍大於當次那個具體動作的「總是允許」**，一律不代按，停下來交給人類。

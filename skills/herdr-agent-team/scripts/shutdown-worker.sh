@@ -9,8 +9,6 @@
 #      [--verify-pr <PR URL> [--verify-pr-base <分支>]]] \
 #     [--handoff-file <路徑>]
 #
-#   `--verify-*` 的參數規則見下方「核對閘門」一節；違反以 2 結束。
-#
 # 職責（規格 §11、§12 的 `shutdown` 動作）：關閉一個 worker——不可逆，
 # 不支援 resume。
 #
@@ -25,18 +23,16 @@
 # 過），因為這是純粹的參數完整性問題，不需要碰 registry 就能判斷。
 #
 # ---- done 的核對閘門：`--verify-*` ----
-# 查詢欄位固定、輸出有上限，由本腳本在關閉前用 gh 查，比每則 done 派
-# subagent 查便宜；查不到已完成就拒絕關閉。
+# 關閉前由本腳本用 gh 查 issue／PR 狀態：查詢欄位固定、輸出有上限，不必
+# 派 subagent。
 #   - 參數規則（違反以 2 結束）：`--verify-*` 只能搭配 `--reason done`，
 #     與 `--evidence` 互斥；`done` 時 `--evidence`、`--verify-issue`、
 #     `--verify-pr` 至少要有其一；`--verify-pr-base` 只能搭配
 #     `--verify-pr`；每個 `--verify-*` 只能給一次、值不得為空；URL 只收
 #     完整形式 `https://github.com/<owner>/<repo>/issues/<數字>`（issue）
 #     或 `.../pull/<數字>`（PR）。
-#   - 旗標「出現過」就算給過（空字串也算）：否則 `--verify-issue ""
-#     --verify-issue <URL>` 或 `--evidence "" --verify-issue <URL>` 會繞
-#     過「只能給一次」與互斥；被後者蓋掉的 URL 沒被查證，呼叫端卻以為
-#     兩個都核對過了。
+#   - `--evidence` 以「出現過」判斷互斥（`--evidence ""` 也算給過），不
+#     看值是否為空。
 #   - 種類由本腳本依 URL 格式判斷，不交給 gh：實測 `gh issue view <PR
 #     URL>` 結束碼 0 並回傳那個 PR 的狀態，gh 不會因種類放錯而失敗。
 #   - issue 的 state 必須是 `CLOSED`；PR 的 state 必須是 `MERGED`，給了
@@ -44,20 +40,15 @@
 #     「PR 已合併進主線」，只驗 MERGED 會放行合併到別的分支的 PR）。兩個
 #     URL 同時給時兩者都要通過。不符以 4 結束（呼叫端沒用錯，是現況不
 #     允許關閉），訊息印出查到的實際值。
-#   - 本腳本自己產生的失敗：gh 結束碼非 0（附 stderr 原文）、輸出無法解
-#     析或結構不符、缺欄位，皆以 1 結束，發生在 `tab close` 之前。
+#   - 以 1 結束：gh 結束碼非 0（附 stderr 原文）、輸出無法解析或結構不
+#     符、缺欄位；皆發生在 `tab close` 之前。
 #   - 核對在參數檢查與 `hat_assert_agent_name` 之後、取得檔案鎖之前：
 #     網路查詢可能很慢，不能佔住 watchdog.sh 也要用的那把鎖。代價是查證
 #     與關閉之間隔著一段時間，issue 被重開／PR 被還原不是這道閘門能擋
 #     的，它要擋的是「根本還沒完成就關」。
-#   - 全部通過時，本腳本產生證據字串，當作 `--evidence` 的值走原本的歸
-#     檔流程（寫進 `handoff/<name>.json` 的 `.evidence`）：
-#       只給 issue：`issue=<url> state=CLOSED`
-#       只給 PR：`pr=<url> state=MERGED base=<baseRefName>
-#                 sha=<mergeCommit.oid> at=<mergedAt>`
-#       兩者都給：以一個空白串接，issue 在前。
-#     並在 stdout 多印一行 `verified <證據字串>`，固定印在最後那行
-#     `to=... closed` 之前。
+#   - 全部通過時，產生的證據字串（格式見下方程式碼）取代 `--evidence`，
+#     走原本的歸檔流程（寫進 `handoff/<name>.json` 的 `.evidence`），並
+#     在最後那行 `to=... closed` 之前多印一行 `verified <證據字串>`。
 #
 # ---- 交付點不等於終點：`delivered` 關卡不得走本腳本 ----
 # 產物可以給人用了，不代表不會再有工作——review 回來要改就回到執行
@@ -210,7 +201,8 @@ hat_grant_points_to() {
 
 to="" reason="" evidence="" handoff_file=""
 verify_issue="" verify_pr="" verify_pr_base=""
-# 旗標「出現過」的記號（見檔頭閘門一節）：不能用值是否為空判斷。
+# 旗標「出現過」的記號：`--evidence` 與 `--verify-*` 的互斥靠它判斷（見
+# 檔頭閘門一節），不看值是否為空。
 have_evidence=0 have_verify_issue=0 have_verify_pr=0 have_verify_pr_base=0
 
 while [ "$#" -gt 0 ]; do
@@ -286,7 +278,7 @@ if [ "$reason" = "done" ] && [ -z "$evidence" ] && [ "$have_verify_issue" -eq 0 
 fi
 
 # ---- --verify-* 只收完整 URL，種類由本腳本依格式判斷（見檔頭「done 的
-#      外部權威核對閘門」一節）----
+#      核對閘門」一節）----
 hat_url_owner_repo='[A-Za-z0-9._-]+/[A-Za-z0-9._-]+'
 if [ "$have_verify_issue" -eq 1 ] && ! [[ "$verify_issue" =~ ^https://github\.com/${hat_url_owner_repo}/issues/[0-9]+$ ]]; then
   hat_die 2 "shutdown-worker.sh: --verify-issue 只收完整 issue URL（https://github.com/<owner>/<repo>/issues/<數字>），收到：$verify_issue"
@@ -360,7 +352,6 @@ if [ "$have_verify_pr" -eq 1 ]; then
   pr_evidence="pr=$verify_pr state=$pr_state base=$pr_base sha=$pr_sha at=$pr_at"
   verified_evidence="${verified_evidence:+$verified_evidence }$pr_evidence"
 fi
-# 查證通過：產生的證據字串當作 --evidence 的值，走原本的歸檔流程。
 if [ -n "$verified_evidence" ]; then
   evidence="$verified_evidence"
 fi

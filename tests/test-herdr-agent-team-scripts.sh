@@ -4094,7 +4094,7 @@ else
   pass "關閉：成功關閉後連同鎖檔一併移除，不留孤兒鎖檔"
 fi
 
-# ===== shutdown-worker.sh：done 的外部權威核對閘門（--verify-issue／
+# ===== shutdown-worker.sh：done 的核對閘門（--verify-issue／
 #      --verify-pr）=====
 # 這一節會走到 gh。真實 gh 位於 /usr/bin/gh，在本套件的 PATH
 #（樁目錄＋/usr/bin:/bin）上會被找到；跑到真的 gh 就是對 GitHub 發網路
@@ -4376,6 +4376,15 @@ vgate_refuses w3n-vprnostate a4 1 '缺少欄位' "PR 側 gh 輸出缺 state 欄�
 set_gh pr 0 '{"baseRefName":"main","mergeCommit":"0123abcd","mergedAt":"2026-12-14T04:26:25Z","state":"MERGED"}' ''
 vgate_refuses w3n-vprbadshape a5 1 '無法解析或結構不符' "PR 已 MERGED 但 mergeCommit 是字串而非物件" -- --reason "done" --verify-pr "$V_PR"
 
+# PR 缺欄位：baseRefName 無條件讀取，不帶 --verify-pr-base 也一樣；
+# mergedAt 是 null 視同缺欄位。訊息帶欄位路徑，確認擋下的是預期的欄位。
+set_gh pr 0 "{\"mergeCommit\":{\"oid\":\"$V_SHA\"},\"mergedAt\":\"2026-12-14T04:26:25Z\",\"state\":\"MERGED\"}" ''
+vgate_refuses w3n-vnobase d1 1 '缺少欄位 .baseRefName' "PR 已 MERGED 但缺 baseRefName（帶 --verify-pr-base）" -- --reason "done" --verify-pr "$V_PR" --verify-pr-base main
+vgate_refuses w3n-vnobase2 d2 1 '缺少欄位 .baseRefName' "PR 已 MERGED 但缺 baseRefName（不帶 --verify-pr-base）" -- --reason "done" --verify-pr "$V_PR"
+
+set_gh pr 0 "{\"baseRefName\":\"main\",\"mergeCommit\":{\"oid\":\"$V_SHA\"},\"mergedAt\":null,\"state\":\"MERGED\"}" ''
+vgate_refuses w3n-vnomergedat d3 1 '缺少欄位 .mergedAt' "PR 已 MERGED 但 mergedAt 是 null" -- --reason "done" --verify-pr "$V_PR"
+
 set_gh issue 0 '{"state":"CLOSED"}' ''
 set_gh pr 0 '{"baseRefName":"main","mergeCommit":null,"mergedAt":null,"state":"OPEN"}' ''
 vgate_refuses w3n-vmixed2 a6 4 'OPEN' "issue 已 CLOSED 但 PR 還是 OPEN" -- --reason "done" --verify-issue "$V_ISSUE" --verify-pr "$V_PR"
@@ -4404,6 +4413,7 @@ vgate_refuses w3n-vbadA U 2 '--verify-issue／--verify-pr' "done 的 --evidence 
 vgate_refuses w3n-vbase1 b2 2 '只能搭配 --verify-pr' "--verify-pr-base 沒有 --verify-pr" -- --reason "done" --verify-issue "$V_ISSUE" --verify-pr-base main
 vgate_refuses w3n-vbase2 b3 2 '只能給一次' "--verify-pr-base 重複給" -- --reason "done" --verify-pr "$V_PR" --verify-pr-base main --verify-pr-base main
 vgate_refuses w3n-vbase3 b4 2 '值不得為空' "--verify-pr-base 給空值" -- --reason "done" --verify-pr "$V_PR" --verify-pr-base ""
+vgate_refuses w3n-vbase5 b6 2 '互斥' "--evidence 搭配 --verify-pr-base、沒有 --verify-pr" -- --reason "done" --evidence x --verify-pr-base main
 vgate_refuses w3n-vbase4 b5 2 '只能搭配 --reason done' "abandon 搭配 --verify-pr-base" -- --reason abandon --handoff-file "$vhandoff" --verify-pr "$V_PR" --verify-pr-base main
 vgate_refuses w3n-vempty1 c1 2 '值不得為空' "--verify-issue 給空值再給一次正確的（想繞過只能給一次）" -- --reason "done" --verify-issue "" --verify-issue "$V_ISSUE"
 vgate_refuses w3n-vempty2 c2 2 '值不得為空' "--verify-pr 給空值" -- --reason "done" --verify-pr ""
@@ -4435,6 +4445,56 @@ if [ "$rc" -eq 0 ] && [ "$(cat "$GH_RESP/lock-probe")" = "no_lock_file" ]; then
 else
   bad "核對閘門：鎖時機不符（rc=$rc probe=$(cat "$GH_RESP/lock-probe")）"
 fi
+
+# ---- 核對通過、但 tab close 失敗：不得印 verified ----
+# verified 行排在關閉與歸檔之後，關閉失敗時它會謊稱已核對並關閉。腳本在
+# tab close 失敗時經 errexit 以 hat_herdr 的映射碼（herdr 拒絕為 6）結束。
+mk_vworker w3n-vclosefail F
+set_gh issue 0 '{"state":"CLOSED"}' ''
+cat > "$STUB_BIN/herdr" <<STUB
+#!/usr/bin/env bash
+printf '%s\n' "\$*" >> "$HERDR_FULL_ARGS"
+case "\$1 \$2" in
+  "tab close")
+    printf '{"error":{"code":"tab_not_found","message":"樁刻意製造的關閉失敗"}}' >&2
+    exit 1
+    ;;
+  *)
+    printf '{"result":{}}'
+    ;;
+esac
+exit 0
+STUB
+hat_assert_herdr_stubbed "$STUB_BIN" shutdown-verify-close-fail
+: > "$HERDR_FULL_ARGS"
+rc=0; vout="$(bash "$SCRIPTS/shutdown-worker.sh" --to w3n-vclosefail --reason "done" --verify-issue "$V_ISSUE" 2>/dev/null)" || rc=$?
+if [ "$rc" -eq 6 ]; then
+  pass "核對閘門：核對通過但 tab close 失敗時以 6 結束"
+else
+  bad "核對閘門：核對通過但 tab close 失敗，得到 rc=$rc（預期 6）"
+fi
+case "$vout" in
+  *verified*) bad "核對閘門：tab close 失敗卻印出 verified：$vout" ;;
+  *) pass "核對閘門：tab close 失敗時 stdout 沒有 verified 行" ;;
+esac
+if grep -q 'tab close w3N:tVF' "$HERDR_FULL_ARGS"; then
+  pass "核對閘門：tab close 失敗的案例確實走到了 tab close（核對已通過）"
+else
+  bad "核對閘門：沒有呼叫 tab close，這個案例沒有走到關閉：$(cat "$HERDR_FULL_ARGS")"
+fi
+if [ -e "$REG/workers/w3n-vclosefail.json" ] && [ ! -e "$REG/handoff/w3n-vclosefail.json" ]; then
+  pass "核對閘門：tab close 失敗時記錄仍在 workers/、沒有歸檔"
+else
+  bad "核對閘門：tab close 失敗卻動到了 registry"
+fi
+# 還原成本節原本的成功樁，後面的節不受影響
+cat > "$STUB_BIN/herdr" <<STUB
+#!/usr/bin/env bash
+printf '%s\n' "\$*" >> "$HERDR_FULL_ARGS"
+printf '{"result":{}}'
+exit 0
+STUB
+hat_assert_herdr_stubbed "$STUB_BIN" shutdown-verify-restore
 
 # ---- 收尾：gh 樁刻意保留，改成「任何呼叫都失敗」----
 # 不移除：移除後 PATH 上的 gh 會重新解析到 /usr/bin/gh，後面不相關的節
