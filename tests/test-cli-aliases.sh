@@ -436,12 +436,15 @@ JSON
 # throwaway `zsh -fc` and invokes the `claude` alias (via eval, same reason
 # as run_alias above) against the stubbed PATH, returning whatever `clauth
 # start ...` logged, with the real settings.json path masked to @SETTINGS@.
+# The alias's stderr is left in $PICK_ERR for the caller to assert on.
+PICK_ERR="$T/clauth-pick-err.log"
 run_claude_pick() {
   local now="$1" fixture="$2" log="$T/clauth-pick-out.log" logged
   : >"$log"
-  PATH="$CLAUTH_TEST_PATH" CLAUTH_STUB_LOG="$log" CLAUTH_PICK_NOW="$now" CLAUTH_STATUS_FIXTURE="$fixture" ZSH_FILE="$CLAUTH_ZSH" zsh -fc '
+  : >"$PICK_ERR"
+  PATH="$CLAUTH_TEST_PATH" CLAUTH_STUB_LOG="$log" CLAUTH_PICK_NOW="$now" CLAUTH_STATUS_FIXTURE="$fixture" ZSH_FILE="$CLAUTH_ZSH" PICK_ERR="$PICK_ERR" zsh -fc '
     source "$ZSH_FILE"
-    eval claude >/dev/null 2>&1
+    eval claude >/dev/null 2>"$PICK_ERR"
   ' || true  # same: report via the assertion, never abort
   logged="$(cat "$log" 2>/dev/null)"
   printf '%s' "${logged//"$SETTINGS_FILE"/@SETTINGS@}"
@@ -541,8 +544,32 @@ JSON
     bad smart-pick-null-resets
     printf '     expected: start personal -- --settings @SETTINGS@ --permission-mode auto\n     got:      %s\n' "$got" >&2
   fi
+
+  # A profile whose login is broken is left out of the pick, and the user is
+  # told so on stderr with the command that repairs it. The base fixture is
+  # case2's, where onramplab wins when both logins are ok, so the pick moving
+  # to personal shows the exclusion. The "expired" variant pins that only
+  # "broken" warns: an expired access token is refreshed by clauth itself.
+  FIXTURE_OK="$T/fixture-case-broken-base.json"
+  build_fixture "$FIXTURE_OK" "$WED" onramplab 40 10 70 2 80 100 90 3
+  FIXTURE_BROKEN="$T/fixture-case-broken.json"
+  jq '(.profiles[] | select(.name == "onramplab") | .auth_status) = "broken"' "$FIXTURE_OK" >"$FIXTURE_BROKEN"
+  FIXTURE_EXPIRED="$T/fixture-case-expired.json"
+  jq '(.profiles[] | select(.name == "onramplab") | .auth_status) = "expired"' "$FIXTURE_OK" >"$FIXTURE_EXPIRED"
+
+  got="$(run_claude_pick "$WED" "$FIXTURE_BROKEN")"
+  if [ "$got" = "start personal -- --settings @SETTINGS@ --permission-mode auto" ]; then pass smart-pick-broken-excluded; else bad smart-pick-broken-excluded; fi
+  if [ "$(grep -F '警告' "$PICK_ERR" || true)" = '==> [clauth] 警告: onramplab 登入已失效，不參與評分；請執行 clauth login onramplab' ]; then pass smart-pick-broken-warns; else bad smart-pick-broken-warns; fi
+
+  for variant in OK EXPIRED; do
+    fixture_var="FIXTURE_${variant}"
+    run_claude_pick "$WED" "${!fixture_var}" >/dev/null
+    # The "選定 profile" line proves the alias ran, so an empty stderr cannot
+    # pass as "no warning".
+    if grep -qF '選定 profile' "$PICK_ERR" && ! grep -qF '警告' "$PICK_ERR"; then pass "smart-pick-no-warning-${variant}"; else bad "smart-pick-no-warning-${variant}"; fi
+  done
 else
-  for c in case1 case2 case3 case4 case5 case6 case8 case9a case9b case10 case11 z-suffix null-resets; do
+  for c in case1 case2 case3 case4 case5 case6 case8 case9a case9b case10 case11 z-suffix null-resets broken-excluded broken-warns no-warning-OK no-warning-EXPIRED; do
     bad "smart-pick-${c}"
   done
 fi
