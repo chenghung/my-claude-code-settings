@@ -38,12 +38,18 @@ _CLAUTH_SETTINGS_FILE="${${(%):-%x}:A:h}/settings.json"
 #   F  = E=0 時為 1，否則 min(1, r5/E)；U = max(w-2, 0)/T；S = U * F
 # 篩選：先剔除 r5<=2 或 w<=2 者；剩餘中若有 2<w<=5 且 F>=0.5（即將用完 7d 配額、
 # 但 5h 還撐得住）者，取其中 S 最高者；否則取剩餘中 S 最高者；全數被剔除時
-# 回退 .active_profile。CLAUTH_PICK_NOW（epoch 秒）可覆寫「現在時間」，供測試
-# 用固定時間注入，未設定時才用系統當下時間。
+# 回退 .active_profile。auth_status=="broken"（登入失效）的 profile 會在 stderr
+# 印出警告與 clauth login 指令。CLAUTH_PICK_NOW（epoch 秒）可覆寫「現在時間」，
+# 供測試用固定時間注入，未設定時才用系統當下時間。
 _clauth_smart_pick() {
-  local now target
+  local now target snapshot
   now="${CLAUTH_PICK_NOW:-$(date +%s)}"
-  target=$(clauth status --json 2>/dev/null | jq -r --argjson now "$now" '
+  snapshot=$(clauth status --json 2>/dev/null)
+  print -r -- "$snapshot" | jq -r '
+    (.profiles // [])[] | select(.auth_status == "broken") | .name
+    | "==> [clauth] 警告: \(.) 登入已失效，不列入選擇；請執行 clauth login \(.)"
+  ' >&2 2>/dev/null
+  target=$(print -r -- "$snapshot" | jq -r --argjson now "$now" '
     def parse_epoch:
       sub("(\\.[0-9]+)?(Z|\\+00:00)$"; "Z") | fromdateiso8601;
     def rate($t):
