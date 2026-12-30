@@ -47,7 +47,7 @@ _clauth_smart_pick() {
   snapshot=$(clauth status --json 2>/dev/null)
   print -r -- "$snapshot" | jq -r '
     (.profiles // [])[] | select(.auth_status == "broken") | .name
-    | "==> [clauth] 警告: \(.) 登入已失效，不列入選擇；請執行 clauth login \(.)"
+    | "==> [clauth] 警告: \(.) 登入已失效，不參與評分；請執行 clauth login \(.)"
   ' >&2 2>/dev/null
   target=$(print -r -- "$snapshot" | jq -r --argjson now "$now" '
     def parse_epoch:

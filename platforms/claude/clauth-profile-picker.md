@@ -34,7 +34,7 @@
 ## 輸入資料
 
 - 資料來源是 `clauth status --json` 的輸出（stderr 被丟棄；指令失敗時視同無輸出）。
-- 只考慮 `auth_status` 為 `ok` 的 profile。其餘狀態中，只有 `broken`（登入失效）會在 stderr 印出 `==> [clauth] 警告: <名稱> 登入已失效，不列入選擇；請執行 clauth login <名稱>`；`expired` 只是 access token 過期、等 clauth 自動更新，不警告。
+- 只考慮 `auth_status` 為 `ok` 的 profile。其餘狀態中，只有 `broken`（登入失效）會在 stderr 印出 `==> [clauth] 警告: <名稱> 登入已失效，不參與評分；請執行 clauth login <名稱>`；`expired` 只是 access token 過期、等 clauth 自動更新，不警告。
 - `broken` 可能是過時的標記：憑證已更新、帳號也能正常使用時，clauth 仍可能保留它。執行 `clauth login <名稱>` 會清除標記。
 - 每個 profile 的 `windows` 陣列中，以 `label` 為 `7d` 與 `5h` 的兩個用量視窗為準，各含 `utilization_pct`（已用百分比）與 `resets_at`（重置時間，ISO 8601）。
 - 頂層的 `active_profile` 只在回退時使用。
@@ -71,7 +71,9 @@
 1. 在候選池中，若存在 `2 < w <= 5` 且 `F >= 0.5` 的 profile（7d 配額即將用完，但 5h 視窗仍撐得住），只在這些 profile 中取 `S` 最高者（「收尾」偏好）。
 1. 否則在整個候選池中取 `S` 最高者。
 1. 候選池為空時，回退到 `clauth status --json` 的 `active_profile`。
-1. `active_profile` 也為空（或整個 jq 失敗、無輸出）時，回退到 `onramplab`。
+1. `active_profile` 也為空（或評分用的 jq 失敗、無輸出）時，回退到 `onramplab`。
+
+最後兩步的回退都不檢查 `auth_status`，所以剛被警告登入失效的 profile 仍可能被選定。
 
 ## 測試用時間注入
 
@@ -121,5 +123,5 @@
 
 - 執行 `clauth status --json` 可看到選擇器的原始輸入，包含各 profile 的 `auth_status`、用量視窗與 `active_profile`。
 - `clauto` 每次啟動都會在 stderr 印出 `==> [clauth] 選定 profile: <名稱>`，可據此確認實際選了誰。
-- 預期的 profile 沒被選中時，先看啟動時有沒有它的登入失效警告，再比較分數。
+- 預期的 profile 沒被選中時，先用 `clauth status --json` 確認它的 `auth_status` 是 `ok`（非 `ok` 一律不評分，其中只有 `broken` 會在啟動時警告），再比較分數。
 - 要重現特定時間點的決策，可設定 `CLAUTH_PICK_NOW` 後直接呼叫 `_clauth_smart_pick`。

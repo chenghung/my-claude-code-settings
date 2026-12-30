@@ -559,7 +559,7 @@ JSON
 
   got="$(run_claude_pick "$WED" "$FIXTURE_BROKEN")"
   if [ "$got" = "start personal -- --settings @SETTINGS@ --permission-mode auto" ]; then pass smart-pick-broken-excluded; else bad smart-pick-broken-excluded; fi
-  if [ "$(grep -F '警告' "$PICK_ERR" || true)" = '==> [clauth] 警告: onramplab 登入已失效，不列入選擇；請執行 clauth login onramplab' ]; then pass smart-pick-broken-warns; else bad smart-pick-broken-warns; fi
+  if [ "$(grep -F '警告' "$PICK_ERR" || true)" = '==> [clauth] 警告: onramplab 登入已失效，不參與評分；請執行 clauth login onramplab' ]; then pass smart-pick-broken-warns; else bad smart-pick-broken-warns; fi
 
   for variant in OK EXPIRED; do
     fixture_var="FIXTURE_${variant}"
